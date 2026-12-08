@@ -1,0 +1,59 @@
+name: Publish to PyPI
+
+# Publishes the linter to PyPI when a version tag is pushed.
+# PyPI accepts the publish through trusted publishing, so the repo needs no API token.
+# The exercism-python-linter project on pypi.org needs a trusted publisher that names
+# this repo (exercism/python-linter), the workflow filename (publish.yml)
+# and the GitHub environment (pypi).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: pypi
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Check the tag matches the version in pyproject.toml
+        run: |
+          version="v$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the pyproject.toml version ($version)."
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          python -m pip install pylint==4.1.5 pytest
+          python -m pytest
+
+      - name: Build
+        run: |
+          python -m pip install build
+          python -m build
+
+      - name: Check the wheel holds the package and no tests
+        run: |
+          python -m zipfile -l dist/*.whl | awk 'NR>1 {print $1}' > wheel-files.txt
+          grep -q '^python_linter/linter.py$' wheel-files.txt
+          if grep -q -e '^tests' wheel-files.txt; then
+            echo "The wheel contains tests."
+            exit 1
+          fi
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

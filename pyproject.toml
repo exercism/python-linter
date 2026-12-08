@@ -1,10 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "python-linter"
-version = "0.1.0"
+name = "exercism-python-linter"
+version = "1.0.0"
 description = "A fast linter that gives the same findings as the Exercism Python analyzer's Pylint checks."
+readme = "README.md"
+authors = [{ name = "Exercism" }]
 license = "GPL-2.0-or-later"
 license-files = ["LICENSE", "NOTICE", "PYLINT_CONTRIBUTORS.txt"]
 requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.urls]
+Repository = "https://github.com/exercism/python-linter"
+Issues = "https://github.com/exercism/python-linter/issues"
 
 [tool.setuptools.packages.find]
 include = ["python_linter*"]

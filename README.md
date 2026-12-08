@@ -6,6 +6,14 @@ It covers the 151 Pylint checks that fired on Python submissions in the month be
 
 It uses only the standard library, and parses each file once with `ast`.
 
+## Installing
+
+```
+pip install exercism-python-linter
+```
+
+It needs Python 3.11 or newer. The import package is `python_linter`.
+
 ## Using it
 
 ```python
@@ -65,6 +73,10 @@ uv pip install --python .venv/bin/python pylint==4.1.5 pytest
 ```
 
 To move to a new Pylint version, install it, copy its test data into `tests/pylint/`, and run `bin/record-pylint <folder> <expected.json>` for each folder, `bin/record-pylint-names` and `bin/record-pylint-messages`.
+
+## Releasing
+
+To release a new version, change `version` in `pyproject.toml` and commit it. Then tag the commit `vX.Y.Z` (for example `v1.0.1`) and push the tag. The `publish.yml` workflow tests the linter, builds it and publishes it to PyPI.
 
 ## Licence
 
