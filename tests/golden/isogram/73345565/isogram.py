@@ -1,0 +1,1 @@
+is_isogram = lambda phrase: len((phrase := phrase.lower().replace('-', '').replace(' ', ''))) == len(set(phrase))

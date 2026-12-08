@@ -1,0 +1,1 @@
+from operator import*;eat_ghost,score,lose,win=and_,or_,lt,lambda a,b,c:a>(b<c)

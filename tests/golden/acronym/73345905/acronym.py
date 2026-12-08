@@ -1,0 +1,1 @@
+abbreviate = lambda words: ''.join(word[0] for word in words.replace('_', ' ').replace('-', ' ').upper().split())

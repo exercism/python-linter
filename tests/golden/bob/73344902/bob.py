@@ -1,0 +1,1 @@
+response = lambda hey_bob: (not (hey_bob := hey_bob.strip())) * "Fine. Be that way!" or hey_bob.endswith("?") * ("Calm down, I know what I'm doing!" if hey_bob.isupper() else "Sure.") or hey_bob.isupper() * "Whoa, chill out!" or "Whatever."

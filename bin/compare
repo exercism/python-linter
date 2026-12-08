@@ -4,7 +4,7 @@
 Usage: bin/compare [corpus ...] [--symbol SYMBOL] [--list] [--accept]
        bin/compare --folder FOLDER --expected FILE.json [--symbol SYMBOL] [--list]
 
-A corpus is functional, messages or exemplars. With none named, all three are compared.
+A corpus is functional, messages, exemplars or golden. With none named, all four are compared.
 --list prints each difference as path:line. "missing" means Pylint reports it and we don't.
 --accept records the current differences in tests/accepted_differences/.
 """

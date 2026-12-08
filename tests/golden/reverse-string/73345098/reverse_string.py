@@ -1,0 +1,1 @@
+reverse = lambda text: text[::-1]

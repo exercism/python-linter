@@ -1,0 +1,1 @@
+convert = lambda number: (number % 3 == 0) * 'Pling' + (number % 5 == 0) * 'Plang' + (number % 7 == 0) * 'Plong' or str(number)

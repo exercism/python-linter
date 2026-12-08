@@ -1,0 +1,1 @@
+is_pangram = lambda sentence: set('abcdefghijklmnopqrstuvwxyz') <= set(sentence.lower())

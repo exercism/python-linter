@@ -1,0 +1,12 @@
+from random import randbytes
+
+
+def square(number):#2^x-1
+    if number not in range (0,65):
+        raise ValueError("square must be between 1 and 64")
+    return (number**(number-1))
+
+
+def total():
+    total_board = 2**64
+    return (total_board - 1)

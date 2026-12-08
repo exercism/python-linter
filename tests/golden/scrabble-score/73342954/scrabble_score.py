@@ -1,0 +1,1 @@
+score = lambda word, points_table={'AEIOULNRST': 1, 'DG': 2, 'BCMP': 3, 'FHVWY': 4, 'K': 5, 'JX': 8, 'QZ': 10}: sum(points_table[letters] for char in word.upper() for letters in points_table if char in letters)

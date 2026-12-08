@@ -1,0 +1,1 @@
+classify = lambda number: 'perfect' * (number == (total := sum(i for i in range(1, 1 + number // 2) if number % i == 0))) or 'abundant' * (number < total) or 'deficient' * (number > total) if number >= 1 else exec("raise ValueError('Classification is only possible for positive integers.')")

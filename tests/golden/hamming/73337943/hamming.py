@@ -1,0 +1,1 @@
+distance = lambda strand_a, strand_b: exec("raise ValueError('Strands must be of equal length.')") if len(strand_a) != len(strand_b) else sum(char_a != char_b for char_a, char_b in zip(strand_a, strand_b))

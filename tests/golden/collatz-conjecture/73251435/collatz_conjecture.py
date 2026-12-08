@@ -1,0 +1,1 @@
+steps = lambda num: 0 if num == 1 else (1 + steps(num * 3 + 1 if num % 2 else num // 2)) if num > 0 else exec('raise ValueError("Only positive integers are allowed")')

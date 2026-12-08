@@ -11,6 +11,7 @@ CORPORA = {
     "functional": (TESTS / "pylint" / "functional", TESTS / "expected" / "functional.json"),
     "messages": (TESTS / "pylint" / "messages", TESTS / "expected" / "messages.json"),
     "exemplars": (TESTS / "exemplars", TESTS / "expected" / "exemplars.json"),
+    "golden": (TESTS / "golden", TESTS / "expected" / "golden.json"),
 }
 
 

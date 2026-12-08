@@ -1,0 +1,1 @@
+score = lambda word: sum((c in 'AEIOULNRST') * 1 + (c in 'DG') * 2 + (c in 'BCMP') * 3 + (c in 'FHVWY') * 4 + (c in 'K') * 5 + (c in 'JX') * 8 + (c in 'QZ') * 10 for c in word.upper())

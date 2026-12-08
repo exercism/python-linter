@@ -1,0 +1,1 @@
+score = lambda x, y: ((dist := (x**2 + y**2)**0.5) <= 1) * 5 + (dist <= 5) * 4 + (dist <= 10) * 1
