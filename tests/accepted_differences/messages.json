@@ -1,0 +1,4 @@
+{
+"no-name-in-module/bad.py": [[1, "no-name-in-module", "missing"]],
+"ungrouped-imports/good.py": [[5, "no-name-in-module", "missing"]]
+}

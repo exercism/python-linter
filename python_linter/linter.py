@@ -3,7 +3,6 @@ from .finding import Finding
 from .messages import MESSAGES
 from .module import Module
 from .registry import HANDLERS, load_checks
-from .suppressions import Suppressions
 
 load_checks()
 
@@ -14,12 +13,12 @@ def lint(source, filename="solution.py", strict=False):
     A check that raises an exception is skipped. With strict=True the exception is raised.
     """
     try:
-        module = Module(source, filename)
+        module = Module(source.removeprefix("\ufeff"), filename)
     except (SyntaxError, ValueError, RecursionError) as error:
         line = getattr(error, "lineno", None) or 1
         return [finding("syntax-error", line, f"Parsing failed: '{error}'")]
 
-    suppressions = Suppressions(module)
+    suppressions = module.suppressions
     if suppressions.skip_file:
         return []
 

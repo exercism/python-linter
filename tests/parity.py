@@ -17,13 +17,13 @@ CORPORA = {
 def compare(folder, expected_path):
     """Return {path: (pylint, ours)} where each side is a Counter of (line, symbol).
 
-    Files that Pylint couldn't parse are left out.
+    Files that Pylint couldn't parse are left out, and so are editor lock files (.#name.py), which Pylint ignores.
     """
     expected = json.loads(Path(expected_path).read_text())
     results = {}
     for path, recorded in expected.items():
         symbols = {symbol for _, symbol in recorded}
-        if "syntax-error" in symbols or "pylint-failed" in symbols:
+        if "syntax-error" in symbols or "pylint-failed" in symbols or Path(path).name.startswith(".#"):
             continue
         pylint = Counter((line, symbol) for line, symbol in recorded if symbol in MESSAGES)
         source = (Path(folder) / path).read_bytes().decode("utf-8", errors="replace")

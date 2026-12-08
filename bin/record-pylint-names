@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write python_linter/pylint_names.py, the list of every message name and id that Pylint accepts.
+"""Write python_linter/pylint_names.py: every message name and id that Pylint accepts, and our checks' old names.
 
 Usage: .venv/bin/python bin/record-pylint-names
 
@@ -10,8 +10,18 @@ from pylint.message._deleted_message_ids import DELETED_MESSAGES_IDS
 from pylint_setup import ROOT, linter
 
 
-def names():
-    store = linter().msgs_store.message_id_store
+def old_names(store):
+    """Map each old id and old symbol of our checks to the current symbols."""
+    found = {}
+    for symbol in (ROOT / "tests" / "checks.txt").read_text().split():
+        for old_id, old_symbol in store.get_message_definitions(symbol)[0].old_names:
+            found.setdefault(old_id, []).append(symbol)
+            found.setdefault(old_symbol, []).append(symbol)
+    return found
+
+
+def names(store):
+    store = store.message_id_store
     found = set()
     for msgid in store._MessageIdStore__msgid_to_symbol:
         found.add(msgid)
@@ -25,8 +35,11 @@ def names():
 def main():
     lines = ['"""Every message name and id that Pylint 4.1.5 accepts in a disable comment.', "",
              'bin/record-pylint-names writes this file."""', "", "NAMES = frozenset({"]
-    lines += [f'    "{name}",' for name in names()]
-    lines += ["})", ""]
+    store = linter().msgs_store
+    lines += [f'    "{name}",' for name in names(store)]
+    lines += ["})", "", "OLD_NAMES = {"]
+    lines += [f'    "{old}": {tuple(symbols)!r},' for old, symbols in sorted(old_names(store).items())]
+    lines += ["}", ""]
     (ROOT / "python_linter" / "pylint_names.py").write_text("\n".join(lines))
 
 

@@ -38,6 +38,11 @@ class Module:
             return []
 
     @cached_property
+    def suppressions(self):
+        from .suppressions import Suppressions
+        return Suppressions(self)
+
+    @cached_property
     def bound_names(self):
         """Every name that the file assigns, defines, imports or takes as a parameter, in any scope."""
         names = {node.id for node in self.of_type(ast.Name) if not isinstance(node.ctx, ast.Load)}
