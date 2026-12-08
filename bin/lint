@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run this linter on the given files.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHONPATH="$root" exec "$root/.venv/bin/python" -m python_linter "$@"

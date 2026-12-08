@@ -1,0 +1,52 @@
+"""Run every check over one file."""
+from .finding import Finding
+from .messages import MESSAGES
+from .module import Module
+from .registry import HANDLERS, load_checks
+from .suppressions import Suppressions
+
+load_checks()
+
+
+def lint(source, filename="solution.py", strict=False):
+    """Return the findings for one file's source, sorted by line.
+
+    A check that raises an exception is skipped. With strict=True the exception is raised.
+    """
+    try:
+        module = Module(source, filename)
+    except (SyntaxError, ValueError, RecursionError) as error:
+        line = getattr(error, "lineno", None) or 1
+        return [finding("syntax-error", line, f"Parsing failed: '{error}'")]
+
+    suppressions = Suppressions(module)
+    if suppressions.skip_file:
+        return []
+
+    findings = [finding("unknown-option-value", line, (action, name))
+                for line, action, name in suppressions.unknown_options]
+    for node_type, checks in HANDLERS.items():
+        nodes = module.nodes.get(node_type)
+        if not nodes:
+            continue
+        for check in checks:
+            try:
+                for node in nodes:
+                    for symbol, where, arguments in check(node, module) or ():
+                        findings.append(finding(symbol, where, arguments))
+            except Exception:
+                if strict:
+                    raise
+    return sorted(finding for finding in findings if not suppressions.suppresses(finding))
+
+
+def finding(symbol, where, arguments=None):
+    """Build a Finding. `arguments` fills the %s places in the message's text."""
+    if isinstance(where, int):
+        line, column = where, 0
+    elif isinstance(where, tuple):
+        line, column = where
+    else:
+        line, column = where.lineno, where.col_offset
+    id, text = MESSAGES[symbol]
+    return Finding(line, column, id, symbol, text % arguments if arguments is not None else text)

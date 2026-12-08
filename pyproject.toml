@@ -1,0 +1,14 @@
+[project]
+name = "python-linter"
+version = "0.1.0"
+description = "A fast linter that gives the same findings as the Exercism Python analyzer's Pylint checks."
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE", "NOTICE", "PYLINT_CONTRIBUTORS.txt"]
+requires-python = ">=3.11"
+
+[tool.setuptools]
+packages = ["python_linter", "python_linter.checks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["pylint", "cases", "exemplars"]

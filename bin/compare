@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Show how closely this linter matches Pylint, check by check.
+
+Usage: bin/compare [corpus ...] [--symbol SYMBOL] [--list] [--accept]
+       bin/compare --folder FOLDER --expected FILE.json [--symbol SYMBOL] [--list]
+
+A corpus is functional, messages or exemplars. With none named, all three are compared.
+--list prints each difference as path:line. "missing" means Pylint reports it and we don't.
+--accept records the current differences in tests/accepted_differences/.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tests import parity  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("corpora", nargs="*")
+    parser.add_argument("--folder")
+    parser.add_argument("--expected")
+    parser.add_argument("--symbol", action="append")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--accept", action="store_true")
+    options = parser.parse_args()
+
+    if options.folder:
+        corpora = {options.folder: (options.folder, options.expected)}
+    else:
+        corpora = {name: parity.CORPORA[name] for name in options.corpora or parity.CORPORA}
+
+    for name, (folder, expected) in corpora.items():
+        results = parity.compare(folder, expected)
+        found = parity.differences(results)
+        if options.accept:
+            parity.save_accepted(name, found)
+        print(f"== {name}: {len(results)} files")
+        print(f"{'check':42} {'pylint':>6} {'ours':>6} {'both':>6} {'missing':>7} {'extra':>6}")
+        total = [0, 0, 0]
+        for symbol, (pylint, ours, both) in sorted(parity.totals(results).items()):
+            if options.symbol and symbol not in options.symbol:
+                continue
+            total = [total[0] + pylint, total[1] + ours, total[2] + both]
+            print(f"{symbol:42} {pylint:6} {ours:6} {both:6} {pylint - both:7} {ours - both:6}")
+        print(f"{'total':42} {total[0]:6} {total[1]:6} {total[2]:6} {total[0] - total[2]:7} {total[1] - total[2]:6}")
+        if options.list:
+            for path, rows in sorted(found.items()):
+                for line, symbol, kind in rows:
+                    if not options.symbol or symbol in options.symbol:
+                        print(f"{kind:8} {symbol:36} {Path(folder) / path}:{line}")
+
+
+if __name__ == "__main__":
+    main()

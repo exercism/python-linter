@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Record what Pylint reports for every Python file in a folder.
+
+Usage: bin/record-pylint <folder> <output.json>
+
+Pylint runs once per file with tests/pylintrc, which is how the Python analyzer
+runs it. The output maps each file's path to a sorted list of [line, symbol].
+"""
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PYLINT = ROOT / ".venv" / "bin" / "pylint"
+PYLINTRC = ROOT / "tests" / "pylintrc"
+
+
+def findings(path):
+    command = [PYLINT, f"--rcfile={PYLINTRC}", "--jobs=1", "--score=n", "--output-format=json", path]
+    try:
+        output = subprocess.run(command, capture_output=True, timeout=120).stdout
+        return sorted([item["line"], item["symbol"]] for item in json.loads(output or b"[]"))
+    except (subprocess.TimeoutExpired, json.JSONDecodeError):
+        return [[0, "pylint-failed"]]
+
+
+def main(folder, output):
+    folder = Path(folder).resolve()
+    paths = sorted(folder.rglob("*.py"))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = pool.map(findings, paths)
+    recorded = {str(path.relative_to(folder)): result for path, result in zip(paths, results)}
+    lines = [f"{json.dumps(path)}: {json.dumps(found)}" for path, found in recorded.items()]
+    Path(output).write_text("{\n" + ",\n".join(lines) + "\n}\n")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

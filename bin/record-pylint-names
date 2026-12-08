@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Write python_linter/pylint_names.py, the list of every message name and id that Pylint accepts.
+
+Usage: .venv/bin/python bin/record-pylint-names
+
+A disable comment that names anything else gets unknown-option-value.
+"""
+from pylint.message._deleted_message_ids import DELETED_MESSAGES_IDS
+
+from pylint_setup import ROOT, linter
+
+
+def names():
+    store = linter().msgs_store.message_id_store
+    found = set()
+    for msgid in store._MessageIdStore__msgid_to_symbol:
+        found.add(msgid)
+        found.add(store.get_symbol(msgid))
+    for messages in DELETED_MESSAGES_IDS.values():
+        for message in messages:
+            found.update([message.msgid, message.symbol, *(part for old in message.old_names for part in old)])
+    return sorted(found)
+
+
+def main():
+    lines = ['"""Every message name and id that Pylint 4.1.5 accepts in a disable comment.', "",
+             'bin/record-pylint-names writes this file."""', "", "NAMES = frozenset({"]
+    lines += [f'    "{name}",' for name in names()]
+    lines += ["})", ""]
+    (ROOT / "python_linter" / "pylint_names.py").write_text("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

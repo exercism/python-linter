@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Check that Pylint agrees with the markers in tests/cases/.
+
+Usage: .venv/bin/python bin/check-cases [case.py ...]
+"""
+import json
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from tests import cases  # noqa: E402
+
+
+def pylint_findings(path):
+    command = [ROOT / "bin" / "pylint", "--output-format=json", path]
+    output = subprocess.run(command, capture_output=True).stdout
+    return Counter((item["line"], item["symbol"]) for item in json.loads(output or b"[]"))
+
+
+def main(paths):
+    failed = False
+    for path in [Path(path) for path in paths] or cases.paths():
+        symbols, _, expected = cases.read(path)
+        found = Counter({key: count for key, count in pylint_findings(path).items() if key[1] in symbols})
+        for line, symbol in sorted((expected - found).elements()):
+            failed = True
+            print(f"{path}:{line}: marked {symbol}, but Pylint doesn't report it")
+        for line, symbol in sorted((found - expected).elements()):
+            failed = True
+            print(f"{path}:{line}: Pylint reports {symbol}, but the line isn't marked")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

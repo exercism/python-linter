@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Write python_linter/messages.py: the id and message text of each check, taken from Pylint.
+
+Usage: .venv/bin/python bin/record-pylint-messages
+
+tests/checks.txt lists the checks, one symbol per line.
+"""
+from pylint_setup import ROOT, linter
+
+HEADER = '''# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# The message ids and texts are Pylint's. See NOTICE.
+
+"""The messages this linter gives, by symbol: (id, text). bin/record-pylint-messages writes this file."""
+
+MESSAGES = {
+'''
+
+
+def main():
+    store = linter().msgs_store
+    symbols = (ROOT / "tests" / "checks.txt").read_text().split()
+    lines = []
+    for symbol in sorted(symbols):
+        definition = store.get_message_definitions(symbol)[0]
+        lines.append(f"    {symbol!r}: ({definition.msgid!r}, {definition.msg!r}),")
+    (ROOT / "python_linter" / "messages.py").write_text(HEADER + "\n".join(lines) + "\n}\n")
+
+
+if __name__ == "__main__":
+    main()
