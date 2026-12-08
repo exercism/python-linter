@@ -5,8 +5,8 @@
 import ast
 
 from ..astutils import DEFINITIONS, FUNCTIONS, enclosing
+from ..classes.inferred import instance_attribute_in_ancestors, named_instance_attributes
 from ..registry import on
-from .classes import instance_attribute_in_ancestors, instance_attributes
 
 FRAMES = (ast.Module, *DEFINITIONS, ast.Lambda)
 
@@ -28,7 +28,7 @@ def global_names(node, module):
 @on(ast.ClassDef)
 def class_names(node, module):
     yield from check("Class", node.name, node)
-    for name, first in instance_attributes(node, module).items():
+    for name, first in named_instance_attributes(node, module).items():
         if not instance_attribute_in_ancestors(node, name, module):
             yield from check("Attribute", name, first)
 

@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 """One Python file, parsed once and shared by every check."""
 import ast
 import io
@@ -20,6 +23,7 @@ class Module:
             warnings.simplefilter("ignore")
             self.tree = ast.parse(source, filename)
         self.nodes = self._index()
+        self.cache = {}
 
     def of_type(self, *node_types):
         """Every node of the given types, in no particular order."""
@@ -41,21 +45,6 @@ class Module:
     def suppressions(self):
         from .suppressions import Suppressions
         return Suppressions(self)
-
-    @cached_property
-    def bound_names(self):
-        """Every name that the file assigns, defines, imports or takes as a parameter, in any scope."""
-        names = {node.id for node in self.of_type(ast.Name) if not isinstance(node.ctx, ast.Load)}
-        names.update(node.arg for node in self.of_type(ast.arg))
-        names.update(node.name for node in self.of_type(ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-        names.update(node.name for node in self.of_type(ast.ExceptHandler) if node.name)
-        for node in self.of_type(ast.Import, ast.ImportFrom):
-            names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
-        for node in self.of_type(ast.MatchAs, ast.MatchStar):
-            names.add(node.name)
-        for node in self.of_type(ast.MatchMapping):
-            names.add(node.rest)
-        return names
 
     @cached_property
     def scopes(self):
@@ -81,3 +70,25 @@ class Module:
                     value.parent = node
                     stack.append(value)
         return nodes
+
+
+def per_file(compute):
+    """Make compute(module) run once per file, the first time a check asks for it."""
+    def cached(module):
+        cache = module.cache
+        if compute not in cache:
+            cache[compute] = compute(module)
+        return cache[compute]
+    return cached
+
+
+def per_node(compute):
+    """Make compute(node, module) run once per node."""
+    def cached(node, module):
+        found = module.cache.get(compute)
+        if found is None:
+            found = module.cache[compute] = {}
+        if node not in found:
+            found[node] = compute(node, module)
+        return found[node]
+    return cached

@@ -6,8 +6,9 @@ import ast
 import builtins
 
 from ..astutils import DEFINITIONS, docstring_node, previous_sibling, scope_of
+from ..classes.members import attribute_member
+from ..names import refers_to_builtin, single_binding
 from ..registry import on
-from .name_bindings import class_member, refers_to_builtin, single_binding
 
 ATTRIBUTE_DOCSTRING_TARGETS = (ast.Assign, ast.AnnAssign, ast.TypeAlias)
 SKIPPED_EXPRESSIONS = (ast.Yield, ast.YieldFrom, ast.Await, ast.NamedExpr)
@@ -83,7 +84,7 @@ def _creates_exception(call, module):
     if isinstance(function, ast.Name):
         return function.id[:1].isupper() and _is_exception_class(function, module)
     if isinstance(function, ast.Attribute) and function.attr[:1].isupper():
-        found = class_member(function, module)
+        found = attribute_member(function, module)
         return found is not None and isinstance(found[1], ast.ClassDef) and _derives_from_exception(found[1], module)
     return False
 

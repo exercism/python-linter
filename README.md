@@ -23,16 +23,30 @@ The linter honours `# pylint: disable=...`, `disable-next`, `enable` and `skip-f
 
 ## Differences from Pylint
 
-The linter does no type inference and never reads another module. Where Pylint infers a value, the linter decides only what the file itself shows: a literal, a name with one plain assignment, a function or class defined in the file, a method of the same class, or a builtin called by name. `docs/differences.md` lists what this changes for each check.
+The linter does no type inference across modules, and never imports or reads another module. Where Pylint infers a value, the linter decides only what the file itself shows: a literal, a name with a plain assignment, a function or class defined in the file, a method of the same class, or a builtin called by name.
+
+`docs/parity.md` shows, for each check, how many findings Pylint and the linter give on four sets of files. `docs/differences.md` explains every difference.
+
+## Speed
+
+`bin/benchmark` times the linter per file, and `bin/benchmark --checks` shows the slowest checks. On a laptop, a file takes a median of about 2 ms on the track's example solutions and about 4 ms on real submissions, with every check running. Importing the linter takes about 30 ms, once per process.
 
 ## How it is organised
 
-- `python_linter/linter.py` runs the checks over one file. `module.py` holds the parsed file, `registry.py` the list of checks, `suppressions.py` the disable comments.
-- `python_linter/checks/` holds the checks, one module per topic. A check is a generator registered with `@on(<ast node types>)`. It takes `(node, module)` and yields `(symbol, where, arguments)`.
+- `python_linter/linter.py` runs the checks over one file. `module.py` holds the parsed file and a cache for facts that several checks share, `registry.py` the list of checks, and `suppressions.py` the disable comments.
+- `python_linter/checks/` holds the checks, one module per topic. A check is a generator registered with `@on(<ast node types>)`. It takes `(node, module)` and yields `(symbol, where, arguments)`. The variables checks are one walk over the file, split across `checks/variables/`.
 - `python_linter/messages.py` holds each message's id and text, and `config.py` the analyzer's Pylint settings.
-- `python_linter/scopes.py` models which names each scope binds, for the variables checks.
 
-Much of the check logic is adapted from Pylint. Each such file names the Pylint file it came from. See `NOTICE`.
+The checks share these modules to work out what the code means:
+
+- `astutils.py` holds small helpers for reading the syntax tree.
+- `scopes.py` and `bindings.py` model the names each scope binds, in the order astroid records them. `lookup.py` finds the bindings a name can refer to where it is used, as astroid's lookup does.
+- `names.py` answers what a name refers to: a builtin, a definition in the file, an import or an assigned value.
+- `classes/` models the file's classes: their bases (`bases.py`), the methods and names they define (`members.py`), the attributes their instances get (`attributes.py`), and their ancestors as Pylint's inference finds them (`inferred.py`).
+- `values/` works out what an expression evaluates to. `inference.py` and `calls.py` follow Pylint's `safe_infer`, `kinds.py` gives a value's type name, and `instances.py` gives the class of a value.
+- `naming_styles.py`, `graph.py` and `dunder_methods.py` hold Pylint's naming styles, its comparison graph and its list of special methods.
+
+Much of the code is adapted from Pylint, and the scope model from astroid. Each such file names the file it came from. See `NOTICE`.
 
 ## Staying in sync with Pylint
 
@@ -51,8 +65,6 @@ uv pip install --python .venv/bin/python pylint==4.1.5 pytest
 ```
 
 To move to a new Pylint version, install it, copy its test data into `tests/pylint/`, and run `bin/record-pylint <folder> <expected.json>` for each folder, `bin/record-pylint-names` and `bin/record-pylint-messages`.
-
-`bin/benchmark` times the linter per file, and `bin/benchmark --checks` shows the slowest checks.
 
 ## Licence
 

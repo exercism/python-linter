@@ -4,10 +4,11 @@
 """Pylint's _is_variable_violation: whether a name may be used before the definition that was found."""
 import ast
 
-from ...astutils import COMPREHENSIONS, FUNCTIONS, all_arguments
+from ...astutils import BUILTIN_NAMES, COMPREHENSIONS, FUNCTIONS, all_arguments, holds
+from ...lookup import lookup
+from ...module import per_node
 from ...scopes import MODULE_SCOPE_ATTRS
 from .consumer import is_before, is_nonlocal_name
-from .lookup import BUILTIN_NAMES, lookup
 
 NODES_WITH_VALUE = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return, ast.Match, ast.TypeAlias)
 
@@ -74,7 +75,7 @@ def _nested_function_in_module_class(scopes, frame, defframe):
 
 def _same_line_violation(scopes, node, defnode, stmt, defstmt, frame, defframe):
     in_frame = frame is defframe and scopes.parent_of(defframe, node)
-    if isinstance(defframe, FUNCTIONS) and in_frame and (in_list(defnode, defframe.type_params) or stmt is not defstmt):
+    if isinstance(defframe, FUNCTIONS) and in_frame and (holds(defframe.type_params, defnode) or stmt is not defstmt):
         return False
     if (isinstance(defstmt, NODES_WITH_VALUE) and maybe_used_and_assigned_at_once(defstmt) and in_frame
             and stmt is defstmt):
@@ -85,13 +86,9 @@ def _same_line_violation(scopes, node, defnode, stmt, defstmt, frame, defframe):
         return defnode.value is node or any(a is defnode.value for a in scopes.ancestors(node))
     if walrus_here and is_assigned_in_comprehension_condition(scopes, node, defnode):
         return False
-    if isinstance(defframe, ast.ClassDef) and in_list(defnode, defframe.type_params):
+    if isinstance(defframe, ast.ClassDef) and holds(defframe.type_params, defnode):
         return False
     return True
-
-
-def in_list(node, nodes):
-    return any(item is node for item in nodes)
 
 
 def maybe_used_and_assigned_at_once(defstmt):
@@ -288,7 +285,7 @@ def ignore_class_scope(checker, node):
 def assigned_locally(scopes, node):
     """True if the name's scope assigns or imports it, or it is a parameter of an enclosing lambda."""
     scope = scopes.scope(node)
-    if node.id in _assigned_names(scopes, scope) or _imported_in_frame(scopes, node.id, scope):
+    if node.id in _assigned_names(scope, scopes.module) or _imported_in_frame(scopes, node.id, scope):
         return True
     while isinstance(scope, (ast.Lambda, *COMPREHENSIONS)):
         if isinstance(scope, ast.Lambda) and any(a.arg == node.id for a in all_arguments(scope)) and not (
@@ -298,14 +295,11 @@ def assigned_locally(scopes, node):
     return False
 
 
-def _assigned_names(scopes, scope):
-    cache = scopes.cache.setdefault("assigned names", {})
-    names = cache.get(scope)
-    if names is None:
-        found = scopes.nodes_of_class(scope, (ast.Name, ast.arg))
-        names = cache[scope] = {n.arg if isinstance(n, ast.arg) else n.id for n in found
-                                if isinstance(n, ast.arg) or type(n.ctx) is ast.Store}
-    return names
+@per_node
+def _assigned_names(scope, module):
+    found = module.scopes.nodes_of_class(scope, (ast.Name, ast.arg))
+    return {node.arg if isinstance(node, ast.arg) else node.id for node in found
+            if isinstance(node, ast.arg) or type(node.ctx) is ast.Store}
 
 
 def _imported_in_frame(scopes, name, frame):

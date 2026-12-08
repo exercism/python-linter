@@ -4,13 +4,13 @@
 """Bases that every class has anyway."""
 import ast
 
+from ..classes.bases import resolve_base
 from ..registry import on
-from .class_info import resolve
 
 
 @on(ast.ClassDef)
 def useless_object_inheritance(node, module):
     for base in node.bases:
-        found = resolve(base, module, node)
+        found = resolve_base(base, module, node)
         if found == "builtins.object" or (isinstance(found, ast.ClassDef) and found.name == "object"):
             yield "useless-object-inheritance", node, (node.name,)

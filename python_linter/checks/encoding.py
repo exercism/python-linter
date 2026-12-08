@@ -4,8 +4,8 @@
 """Files opened in text mode without an encoding."""
 import ast
 
-from ..astutils import dotted_name, is_builtin
-from ..local_values import resolve
+from ..astutils import dotted_name
+from ..names import refers_to_builtin, resolve
 from ..registry import on
 
 PATH_METHODS = frozenset({"open", "read_text", "write_text"})
@@ -16,7 +16,7 @@ PATH_CLASSES = frozenset({"Path", "PosixPath", "WindowsPath"})
 def unspecified_encoding(node, module):
     function = node.func
     if isinstance(function, ast.Name) and function.id == "open":
-        if is_builtin(function, module) or imported_from(module, "io", "open"):
+        if refers_to_builtin(function, module) or imported_from(module, "io", "open"):
             yield from check_open(node, module, mode_position=1, encoding_position=3, method="open")
     elif isinstance(function, ast.Attribute):
         if function.attr == "open" and dotted_name(function) == "io.open" and imports_module(module, "io"):

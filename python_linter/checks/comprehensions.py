@@ -4,8 +4,9 @@
 """Comprehensions that only copy their iterable, and set() around a list comprehension."""
 import ast
 
-from ..astutils import infer_kind, source
+from ..astutils import source
 from ..registry import on
+from ..values.kinds import infer_kind
 
 CONSTRUCTORS = {ast.ListComp: "list", ast.SetComp: "set", ast.DictComp: "dict"}
 

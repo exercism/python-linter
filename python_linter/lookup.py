@@ -4,12 +4,10 @@
 
 """astroid's name lookup: which bindings a name can refer to from where it is used."""
 import ast
-import builtins
 
-from ...astutils import FUNCTIONS
-from ...scopes import MODULE_SCOPE_ATTRS, is_decorator
+from .astutils import BUILTIN_NAMES, FUNCTIONS, ancestors
+from .scopes import MODULE_SCOPE_ATTRS, is_decorator
 
-BUILTIN_NAMES = frozenset(dir(builtins))
 BUILTINS = ast.Module(body=[], type_ignores=[])
 # Stands for a builtin's definition, or for a module attribute such as __name__.
 BUILTIN_BINDING = ast.Pass()
@@ -110,10 +108,10 @@ def filter_statements(scopes, base, bindings, frame, offset):
         if index is not None:
             if scopes.parent_of(scopes.assign_type(found[index]), assign_type):
                 continue
-            if not (optional or are_exclusive(scopes, found[index], node)):
+            if not (optional or are_exclusive(found[index], node)):
                 del found_parents[index]
                 del found[index]
-        if are_exclusive(scopes, base, node):
+        if are_exclusive(base, node):
             continue
         if is_assign_name(node):
             if isinstance(stmt, ast.ExceptHandler):
@@ -146,15 +144,15 @@ def in_decorator(node):
     return False
 
 
-def are_exclusive(scopes, first, second, exceptions=None):
+def are_exclusive(first, second, exceptions=None):
     """True if the two nodes are in branches that never both run, such as an `if` body and its `else`."""
     first_parents = {}
     previous = first
-    for node in scopes.ancestors(first):
+    for node in ancestors(first):
         first_parents[node] = previous
         previous = node
     previous = second
-    for node in scopes.ancestors(second):
+    for node in ancestors(second):
         if node in first_parents:
             other = first_parents[node]
             if isinstance(node, ast.If) and exceptions is None:

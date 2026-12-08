@@ -5,7 +5,7 @@
 import ast
 
 from ...astutils import FUNCTIONS
-from .inference import qualified_name
+from .inference import first_qualified_name
 
 LITERALS = frozenset({"typing.Literal", "typing.Annotated"})
 
@@ -34,7 +34,7 @@ def string_annotation_names(scopes, node):
     parent = node.parent
     if isinstance(parent, ast.Tuple):
         parent = parent.parent
-    if isinstance(parent, ast.Subscript) and qualified_name(scopes, parent.value) in LITERALS:
+    if isinstance(parent, ast.Subscript) and first_qualified_name(scopes, parent.value) in LITERALS:
         return ()
     try:
         annotation = ast.parse(node.value).body[-1]

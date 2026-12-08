@@ -4,12 +4,13 @@
 """Calls to values that aren't callable, calls with the wrong arguments, and results of functions with no return."""
 import ast
 
-from ..astutils import FUNCTIONS, all_arguments, is_builtin, is_builtin_call, walk_scope
-from ..local_values import (
-    ACCESSOR_DECORATORS, LITERAL_TYPES, PROPERTY_DECORATORS, class_member, class_of, instance_attribute_values,
-    instance_owner, instance_type, resolve, result_type, scope_bindings,
-)
+from ..astutils import FUNCTIONS, all_arguments, raises_not_implemented, walk_scope
+from ..classes.attributes import instance_attribute_values
+from ..classes.members import ACCESSOR_DECORATORS, PROPERTY_DECORATORS, class_bindings, member_bindings
+from ..config import KNOWN_SIDE_EFFECTS_ONLY_FUNCTIONS
+from ..names import is_builtin_call, refers_to_builtin, resolve
 from ..registry import on
+from ..values.instances import LITERAL_TYPES, class_of, instance_owner, instance_type, result_type
 
 IMPLICIT_CLASSMETHODS = frozenset({"__new__", "__init_subclass__", "__class_getitem__"})
 BUILTINS_IMPLICIT_RETURN_NONE = {
@@ -18,7 +19,6 @@ BUILTINS_IMPLICIT_RETURN_NONE = {
     set: {"add", "clear", "difference_update", "discard", "intersection_update", "remove",
           "symmetric_difference_update", "update"},
 }
-KNOWN_SIDE_EFFECTS_ONLY_FUNCTIONS = {"reverse": "reversed", "sort": "sorted"}
 ISINSTANCE_PARAMETERS = ("'_obj'", "'__class_or_tuple'")
 
 
@@ -92,8 +92,8 @@ def gives_non_callable(expr, module):
             kind = result_type(target[0], module)
     if isinstance(kind, type):
         return True
-    return (isinstance(kind, ast.ClassDef) and class_member(kind, "__call__", module) == []
-            and "__get__" not in scope_bindings(kind, module))
+    return (isinstance(kind, ast.ClassDef) and member_bindings(kind, "__call__", module) == []
+            and "__get__" not in class_bindings(kind, module))
 
 
 def guarded_against_none(call):
@@ -115,7 +115,7 @@ def attribute_not_callable(func, module):
     cls, inherited = instance_owner(func.value, module)
     if cls is None:
         return False
-    members = class_member(cls, func.attr, module, inherited)
+    members = member_bindings(cls, func.attr, module, inherited)
     instance_values = [] if inherited else instance_attribute_values(cls, func.attr, module)
     if members == []:
         return bool(instance_values) and all(gives_non_callable(value, module) for value in instance_values)
@@ -129,7 +129,7 @@ def attribute_not_callable(func, module):
 
 def is_property(definition, module):
     decorators = getattr(definition, "decorator_list", ())
-    return len(decorators) == 1 and is_builtin(decorators[0], module) and decorators[0].id == "property"
+    return len(decorators) == 1 and refers_to_builtin(decorators[0], module) and decorators[0].id == "property"
 
 
 def property_not_callable(function, cls, module):
@@ -145,7 +145,7 @@ def property_not_callable(function, cls, module):
 def value_not_callable(value, cls, module):
     """True if a value returned by a property is a literal, or an attribute of `self` only ever set to literals."""
     if (isinstance(value, ast.Attribute) and instance_type(value.value, module) is cls
-            and class_member(cls, value.attr, module) == []):
+            and member_bindings(cls, value.attr, module) == []):
         values = instance_attribute_values(cls, value.attr, module)
         return (bool(values) and len({type(item) for item in values}) == 1
                 and all(gives_non_callable(item, module) for item in values))
@@ -169,11 +169,11 @@ def call_target(node, module):
 
 
 def constructor(cls, module):
-    new = class_member(cls, "__new__", module)
+    new = member_bindings(cls, "__new__", module)
     if isinstance(new, list) and new:
         function = only_method(new)
     else:
-        function = only_method(class_member(cls, "__init__", module))
+        function = only_method(member_bindings(cls, "__init__", module))
     return (function, 1, "constructor") if function and not is_accessor(function) else None
 
 
@@ -184,7 +184,7 @@ def method_target(func, module):
         owner = None if inherited else class_of(func.value, module)
         if owner is None or func.attr in IMPLICIT_CLASSMETHODS:
             return None
-    members = class_member(owner, func.attr, module, inherited)
+    members = member_bindings(owner, func.attr, module, inherited)
     if not inherited and instance_attribute_values(owner, func.attr, module) != []:
         return None
     lambda_value = isinstance(members, list) and len(members) == 1 and isinstance(members[0][1], ast.Lambda)
@@ -290,14 +290,3 @@ def local_function_returns_nothing(call, module):
             return False
         returns = returns or isinstance(node, ast.Return)
     return not returns and not isinstance(function.body[-1], ast.Raise)
-
-
-def raises_not_implemented(function):
-    body = function.body
-    if len(body) > 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-        body = body[1:]
-    first = body[0]
-    if not isinstance(first, ast.Raise):
-        return False
-    exc = first.exc.func if isinstance(first.exc, ast.Call) else first.exc
-    return isinstance(exc, ast.Name) and exc.id == "NotImplementedError"

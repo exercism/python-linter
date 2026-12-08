@@ -5,11 +5,12 @@
 import ast
 import re
 
-from ..astutils import FUNCTIONS, dotted_name, statement_of, walk_scope
+from ..astutils import FUNCTIONS, dotted_name, frame_of, statement_of, walk_scope
+from ..classes.attributes import instance_attributes
+from ..classes.bases import ancestors, is_metaclass, runtime_class
+from ..classes.members import class_names, first_parameter, method_type, owner_class
 from ..config import DEFINING_ATTR_METHODS, MIXIN_CLASS_PATTERN
 from ..registry import on
-from .class_info import ancestors, is_metaclass, runtime_class
-from .class_members import class_names, first_parameter, instance_attributes, method_type, owner_class
 
 PRIVATE = re.compile(r"^_{2,10}.*[^_]+_?$")
 
@@ -24,11 +25,11 @@ def attribute_defined_outside_init(node, module):
     bases = ancestors(node, module)
     for name, nodes in attributes.items():
         nodes = [item for item in nodes if not isinstance(statement_of(item), (ast.Delete, ast.AugAssign))]
-        if name == "__dict__" or not nodes or any(_is_defining_frame(_frame(item)) for item in nodes):
+        if name == "__dict__" or not nodes or any(_is_defining_frame(frame_of(item, lambdas=True)) for item in nodes):
             continue
-        if _has_member(node, bases, name) is not False or _set_by_parent(bases, name, module):
+        if _has_member(node, bases, name, module) is not False or _set_by_parent(bases, name, module):
             continue
-        if any(_called_in_defining_method(_frame(item), node, bases) for item in nodes):
+        if any(_called_in_defining_method(frame_of(item, lambdas=True), node, bases, module) for item in nodes):
             continue
         for item in nodes:
             yield "attribute-defined-outside-init", item, (name,)
@@ -55,20 +56,20 @@ def method_hidden(node, module):
         if isinstance(base, ast.ClassDef):
             if node.name in instance_attributes(base, module) and PRIVATE.match(node.name):
                 return
-            if isinstance(class_names(base).get(node.name), FUNCTIONS):
+            if isinstance(class_names(base, module).get(node.name), FUNCTIONS):
                 return
         elif runtime_class(base) is None or callable(getattr(runtime_class(base), node.name, None)):
             return
     yield "method-hidden", node, (module.name, attribute[0].lineno)
 
 
-def _has_member(klass, bases, name):
+def _has_member(klass, bases, name, module):
     """True if the class or a base defines the name in its body, None if a base outside the file may."""
-    if name in class_names(klass):
+    if name in class_names(klass, module):
         return True
     for base in bases:
         if isinstance(base, ast.ClassDef):
-            if name in class_names(base):
+            if name in class_names(base, module):
                 return True
         elif runtime_class(base) is None:
             return None
@@ -83,15 +84,16 @@ def _set_by_parent(bases, name, module):
         if not isinstance(base, ast.ClassDef):
             continue
         nodes = instance_attributes(base, module).get(name, ())
-        if any(_is_defining_frame(_frame(item), names_only=True)
-               or _called_in_defining_method(_frame(item), base, ancestors(base, module)) for item in nodes):
+        frames = [frame_of(item, lambdas=True) for item in nodes]
+        if any(_is_defining_frame(frame, names_only=True)
+               or _called_in_defining_method(frame, base, ancestors(base, module), module) for frame in frames):
             return True
         if name in _setattr_names(base, module, defining_only=True):
             return True
     return False
 
 
-def _called_in_defining_method(function, klass, bases):
+def _called_in_defining_method(function, klass, bases, module):
     """True if a defining method of the class, such as __init__, calls `self.function()`.
 
     Like Pylint, this matches the method by name, so `self.helper.function()` counts too.
@@ -100,10 +102,10 @@ def _called_in_defining_method(function, klass, bases):
         return False
     for name in DEFINING_ATTR_METHODS:
         owner = next((owner for owner in (klass, *bases) if isinstance(owner, ast.ClassDef)
-                      and isinstance(class_names(owner).get(name), FUNCTIONS)), None)
+                      and isinstance(class_names(owner, module).get(name), FUNCTIONS)), None)
         if owner is None:
             continue
-        method = class_names(owner)[name]
+        method = class_names(owner, module)[name]
         receiver = first_parameter(method)
         aliases = {}
         calls = []
@@ -135,7 +137,7 @@ def _setattr_names(klass, module, defining_only=False):
     found = {}
     if is_metaclass(klass, module):
         return found
-    for method in class_names(klass).values():
+    for method in class_names(klass, module).values():
         if not isinstance(method, FUNCTIONS) or (defining_only and method.name not in DEFINING_ATTR_METHODS):
             continue
         if method_type(method, module) in ("classmethod", "staticmethod"):
@@ -194,10 +196,3 @@ def _is_classic_property_setter(function):
         if isinstance(setter, ast.Name) and setter.id == function.name:
             return True
     return False
-
-
-def _frame(node):
-    node = node.parent
-    while not isinstance(node, (ast.Module, ast.ClassDef, *FUNCTIONS, ast.Lambda)):
-        node = node.parent
-    return node

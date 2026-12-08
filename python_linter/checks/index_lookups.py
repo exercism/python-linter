@@ -4,8 +4,9 @@
 """Index lookups in loops over items() or enumerate() that repeat the loop's own variables."""
 import ast
 
-from ..astutils import has_dict_method, keyword_argument, name_values, source, walk_in_order
+from ..astutils import rebound_in_loop, source, subscripts_in, walk_all
 from ..registry import on
+from ..values.kinds import constant_value, has_dict_method, keyword_argument
 
 NESTED_LOOPS = (ast.For, ast.AsyncFor, ast.While)
 
@@ -102,33 +103,9 @@ def enumerate_has_start(call, module):
     return value is not None and value != 0
 
 
-def constant_value(node, module):
-    if isinstance(node, ast.Constant):
-        return node.value
-    if isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant):
-        try:
-            return -node.operand.value if isinstance(node.op, ast.USub) else None
-        except TypeError:
-            return None
-    if isinstance(node, ast.Name):
-        values = name_values(node, module)
-        if values and len(values) == 1:
-            return constant_value(values[0], module)
-    return None
-
-
 def loop_children(node):
     """The parts of a loop that Pylint searches: a for loop's body, or every part of a comprehension."""
     return node.body if isinstance(node, ast.For) else list(ast.iter_child_nodes(node.parent))
-
-
-def walk_all(children):
-    for child in children:
-        yield from walk_in_order(child)
-
-
-def subscripts_in(children):
-    return (node for node in walk_all(children) if isinstance(node, ast.Subscript))
 
 
 def is_assignment_target(node):
@@ -141,11 +118,3 @@ def is_assignment_target(node):
     if isinstance(parent, (ast.Tuple, ast.List)):
         return is_assignment_target(parent)
     return False
-
-
-def rebound_in_loop(name, loop, identifier=None):
-    """True if the loop's body assigns the name (or `identifier`) again before this read of `name`."""
-    identifier = identifier or name.id
-    position = (name.lineno, name.col_offset)
-    return any(isinstance(node, ast.Name) and node.id == identifier and isinstance(node.ctx, ast.Store)
-               and (node.lineno, node.col_offset) < position for node in walk_all(loop.body))

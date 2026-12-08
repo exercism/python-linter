@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 from typing import NamedTuple
 
 

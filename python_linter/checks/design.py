@@ -6,13 +6,14 @@ import ast
 import re
 
 from ..astutils import FUNCTIONS, walk_scope
+from ..classes.attributes import instance_attributes
+from ..classes.bases import EMPTY_BASES, ENUM_BASES, TYPED_BASES, ancestors, class_type, runtime_class
+from ..classes.members import method_type, own_methods
 from ..config import (
     IGNORED_ARGUMENT_NAMES, MAX_ARGS, MAX_ATTRIBUTES, MAX_BOOL_EXPR, MAX_BRANCHES, MAX_POSITIONAL_ARGUMENTS,
     MIN_PUBLIC_METHODS,
 )
 from ..registry import on
-from .class_info import EMPTY_BASES, ENUM_BASES, TYPED_BASES, ancestors, class_type, runtime_class
-from .class_members import instance_attributes, method_type, own_methods
 
 SPECIAL_METHOD = re.compile(r"^_{2}[a-z]+_{2}$")
 DATACLASS_DECORATORS = frozenset({"dataclass", "attrs"})
@@ -63,10 +64,10 @@ def too_many_instance_attributes(node, module):
 def too_few_public_methods(node, module):
     if class_type(node, module) != "class" or _is_dataclass(node, module):
         return
-    names = {name for name in own_methods(node) if not name.startswith("_")}
+    names = {name for name in own_methods(node, module) if not name.startswith("_")}
     for ancestor in ancestors(node, module):
         if isinstance(ancestor, ast.ClassDef):
-            names.update(name for name in own_methods(ancestor) if not name.startswith("_"))
+            names.update(name for name in own_methods(ancestor, module) if not name.startswith("_"))
         elif ancestor in ENUM_BASES or ancestor in TYPED_BASES:
             return
         elif runtime_class(ancestor) is not None:
@@ -74,7 +75,8 @@ def too_few_public_methods(node, module):
             names.update(name for name in dir(cls) if not name.startswith("_") and callable(getattr(cls, name)))
         elif ancestor not in EMPTY_BASES:
             return
-    count = len(names) + sum(1 for name in own_methods(node) if SPECIAL_METHOD.search(name) and name != "__init__")
+    special = [name for name in own_methods(node, module) if SPECIAL_METHOD.search(name) and name != "__init__"]
+    count = len(names) + len(special)
     if count < MIN_PUBLIC_METHODS:
         yield "too-few-public-methods", node, (count, MIN_PUBLIC_METHODS)
 

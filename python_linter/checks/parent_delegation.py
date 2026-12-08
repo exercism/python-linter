@@ -5,9 +5,10 @@
 import ast
 
 from ..astutils import FUNCTIONS, all_arguments, docstring_node
+from ..classes.bases import UNKNOWN, local_class, method_resolution_order, runtime_class
+from ..classes.members import class_names, first_parameter, method_type, own_methods, owner_class
+from ..names import refers_to_builtin
 from ..registry import on
-from .class_info import UNKNOWN, local_class, method_resolution_order, runtime_class
-from .class_members import class_names, first_parameter, method_type, own_methods, owner_class
 
 
 @on(*FUNCTIONS)
@@ -16,10 +17,10 @@ def useless_parent_delegation(node, module):
     if klass is None or node.decorator_list:
         return
     call = _delegated_call(node, klass, module)
-    if call is None or (node.name == "__hash__" and "__eq__" in own_methods(klass)):
+    if call is None or (node.name == "__hash__" and "__eq__" in own_methods(klass, module)):
         return
     parent = _parent_method(node, klass, module)
-    if parent is UNKNOWN or isinstance(parent, ast.AST) and not _same_contract(node, parent):
+    if parent is UNKNOWN or isinstance(parent, ast.AST) and not _same_contract(node, parent, module):
         return
     if _definition_matches_call(node.args, call):
         yield "useless-parent-delegation", node, (node.name,)
@@ -39,8 +40,8 @@ def _delegated_call(function, klass, module):
 
 def _is_own_super(expression, function, klass, module):
     """True for `super()` or `super(Klass, self)` in a regular method of Klass."""
-    if not (isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name)
-            and expression.func.id == "super" and "super" not in module.bound_names and not expression.keywords):
+    if not (isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name) and expression.func.id == "super"
+            and refers_to_builtin(expression.func, module) and not expression.keywords):
         return False
     receiver = first_parameter(function)
     if receiver is None or method_type(function, module) != "method":
@@ -61,7 +62,7 @@ def _parent_method(function, klass, module):
     """
     for base in method_resolution_order(klass, module):
         if isinstance(base, ast.ClassDef):
-            found = class_names(base).get(function.name)
+            found = class_names(base, module).get(function.name)
             if found is not None:
                 return found
             continue
@@ -75,9 +76,9 @@ def _parent_method(function, klass, module):
     return None
 
 
-def _same_contract(function, parent):
+def _same_contract(function, parent, module):
     """False if the override changes a default value, the annotations, the return type or variadics."""
-    if not isinstance(parent, FUNCTIONS) or _different_defaults(parent, function):
+    if not isinstance(parent, FUNCTIONS) or _different_defaults(parent, function, module):
         return False
     if parent.args.vararg and (not function.args.vararg or len(function.args.args) > len(parent.args.args)):
         return False
@@ -94,14 +95,14 @@ def _annotations(function):
             if argument.annotation is not None]
 
 
-def _different_defaults(original, overridden):
+def _different_defaults(original, overridden, module):
     original_defaults, overridden_defaults = _defaults(original), _defaults(overridden)
     arguments = original.args
     for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
         first, second = original_defaults.get(argument.arg), overridden_defaults.get(argument.arg)
         if first is None and second is None:
             continue
-        if first is None or second is None or not _same_default(first, second, original, overridden):
+        if first is None or second is None or not _same_default(first, second, original, overridden, module):
             return True
     return False
 
@@ -116,7 +117,7 @@ def _defaults(function):
     return found
 
 
-def _same_default(first, second, first_function, second_function):
+def _same_default(first, second, first_function, second_function, module):
     """Compare two default values the way Pylint does: constants by value, and empty containers."""
     if type(first) is not type(second):
         return False
@@ -127,7 +128,7 @@ def _same_default(first, second, first_function, second_function):
     if isinstance(first, ast.Dict):
         return not first.keys and not second.keys
     if isinstance(first, ast.Name):
-        return first.id == second.id and not any(first.id in class_names(function.parent)
+        return first.id == second.id and not any(first.id in class_names(function.parent, module)
                                                  for function in (first_function, second_function))
     return False
 

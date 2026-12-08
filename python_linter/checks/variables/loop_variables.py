@@ -5,9 +5,10 @@
 import ast
 
 from ...astutils import COMPREHENSIONS, FUNCTIONS
+from ...lookup import BUILTIN_BINDING, lookup
+from ...names import refers_to_builtin
 from ...scopes import STATEMENTS
-from .inference import MAX_DEPTH, NO_RETURN_QNAMES, called_function, is_builtin_name, qualified_name
-from .lookup import BUILTIN_BINDING, lookup
+from .inference import MAX_DEPTH, NO_RETURN_QNAMES, called_function, first_qualified_name
 
 LOOP_ASSIGNS = (ast.For, ast.AsyncFor, ast.comprehension, ast.GeneratorExp)
 ELSE_EXITS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
@@ -68,7 +69,7 @@ def _calls_no_return(scopes, statement):
         return False
     function = called_function(scopes, statement.value)
     return (function is not None and function.returns is not None
-            and qualified_name(scopes, function.returns) in NO_RETURN_QNAMES)
+            and first_qualified_name(scopes, function.returns) in NO_RETURN_QNAMES)
 
 
 def _assigned_by_comprehension_walrus(scopes, node, scope):
@@ -83,7 +84,7 @@ def iterates_at_least_once(scopes, iterable, depth=0):
     if depth > MAX_DEPTH:
         return False
     func = getattr(iterable, "func", None)
-    if isinstance(iterable, ast.Call) and isinstance(func, ast.Name) and is_builtin_name(scopes, func):
+    if isinstance(iterable, ast.Call) and isinstance(func, ast.Name) and refers_to_builtin(func, scopes.module):
         if iterable.func.id == "range":
             return True
         if iterable.func.id == "enumerate":

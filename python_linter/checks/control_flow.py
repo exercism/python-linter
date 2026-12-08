@@ -4,9 +4,11 @@
 """Unreachable code, misplaced returns, and jumps out of `finally` clauses."""
 import ast
 
-from ..astutils import DEFINITIONS, FUNCTIONS, LOOPS, ancestors, frame_of, next_sibling, statement_of
+from ..astutils import (
+    DEFINITIONS, FUNCTIONS, LOOPS, ancestors, frame_of, holds, in_lambda_body, next_sibling, statement_of,
+)
+from ..names import assigned_value, qualified_name, refers_to_builtin, single_binding
 from ..registry import on
-from .name_bindings import assigned_value, qualified_name, refers_to_builtin, single_binding
 
 TERMINATING_NAMES = frozenset({"sys.exit", "os._exit", "posix._exit", "nt._exit"})
 TERMINATING_BUILTINS = frozenset({"exit", "quit"})
@@ -35,7 +37,7 @@ def return_in_finally(node, module):
     """Report a return once for each `try` statement whose `finally` clause holds it, however deeply."""
     child = node
     for parent in ancestors(node):
-        if isinstance(parent, ast.Try) and _holds(parent.finalbody, child):
+        if isinstance(parent, ast.Try) and holds(parent.finalbody, child):
             yield "return-in-finally", node, None
         child = parent
 
@@ -49,7 +51,7 @@ def lost_exception(node, module):
     for parent in ancestors(node):
         if isinstance(parent, stops):
             return
-        if _holds(getattr(parent, "finalbody", ()), child):
+        if holds(getattr(parent, "finalbody", ()), child):
             yield "lost-exception", node, ("return" if isinstance(node, ast.Return) else "break",)
             return
         child = parent
@@ -58,11 +60,11 @@ def lost_exception(node, module):
 @on(ast.Continue)
 def continue_in_finally(node, module):
     for parent in ancestors(node):
-        if isinstance(parent, LOOPS) and not _holds(parent.orelse, node):
+        if isinstance(parent, LOOPS) and not holds(parent.orelse, node):
             return
         if isinstance(parent, DEFINITIONS):
             return
-        if isinstance(parent, ast.Try) and _holds(parent.finalbody, node):
+        if isinstance(parent, ast.Try) and holds(parent.finalbody, node):
             yield "continue-in-finally", node, None
 
 
@@ -82,7 +84,7 @@ def _code_after(statement):
 
 def _is_terminating_call(call, module):
     function = call.func
-    if not isinstance(function, (ast.Name, ast.Attribute)) or _in_lambda_body(call):
+    if not isinstance(function, (ast.Name, ast.Attribute)) or in_lambda_body(call):
         return False
     if isinstance(function, ast.Name) and function.id in TERMINATING_BUILTINS and refers_to_builtin(function, module):
         return True
@@ -105,19 +107,11 @@ def _never_returns(definition, call, module):
     return qualified_name(definition.returns, module) in NEVER_RETURNS
 
 
-def _in_lambda_body(node):
-    child = node
-    for parent in ancestors(node):
-        if isinstance(parent, ast.stmt):
-            return False
-        if isinstance(parent, ast.Lambda) and parent.body is child:
-            return True
-        child = parent
-    return False
-
-
 def _loop_exits_early(loop):
-    """True if a `break` can end this loop. A `break` in the loop's own `else` belongs to an outer loop."""
+    """True if the loop holds a `break` outside its inner loops, as Pylint's useless-else-on-loop check decides.
+
+    Like Pylint there, this also counts a `break` in the loop's own `else`, although it ends an outer loop.
+    """
     inner_loops = []
     breaks = []
     stack = list(ast.iter_child_nodes(loop))
@@ -136,11 +130,6 @@ def _loop_exits_early(loop):
 def _loop_of(node):
     """The loop that a `break` leaves, or None."""
     child, parent = node, node.parent
-    while parent is not None and (not isinstance(parent, LOOPS) or _holds(parent.orelse, child)):
+    while parent is not None and (not isinstance(parent, LOOPS) or holds(parent.orelse, child)):
         child, parent = parent, parent.parent
     return parent
-
-
-def _holds(block, node):
-    return any(item is node for item in block)
-

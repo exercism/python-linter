@@ -4,9 +4,11 @@
 """Generators that end by raising StopIteration, directly or through `next()`."""
 import ast
 
-from ..astutils import FUNCTIONS, enclosing, frame_of
+from ..astutils import FUNCTIONS, enclosing, exception_handlers, frame_of
+from ..classes.bases import class_ancestors
+from ..module import per_file
+from ..names import last_assigned_value, meaning
 from ..registry import on
-from .flow_inference import assigned_value, class_ancestors, exception_handlers, qualified_name
 
 INFINITE_ITERATORS = frozenset({"itertools.count", "itertools.cycle"})
 STOP_ITERATION = "builtins.StopIteration"
@@ -24,7 +26,7 @@ def raise_stop_iteration(node, module):
 def next_without_default(node, module):
     if len(node.args) != 1 or not isinstance(node.func, ast.Name):
         return
-    if qualified_name(node.func, module) != "builtins.next":
+    if meaning(node.func, module) != "builtins.next":
         return
     frame = enclosing(node, ast.Module, ast.ClassDef, ast.Lambda, *FUNCTIONS)
     if is_generator(frame, module) and not ignores_stop_iteration(node, module) and not is_infinite_iterator(
@@ -36,17 +38,14 @@ def is_generator(function, module):
     return isinstance(function, FUNCTIONS) and function in generators(module)
 
 
+@per_file
 def generators(module):
-    """The functions that yield. The set is kept on the tree, so the file is searched once."""
-    found = getattr(module.tree, "flow_generators", None)
-    if found is None:
-        found = {enclosing(node, ast.Lambda, *FUNCTIONS) for node in module.of_type(ast.Yield, ast.YieldFrom)}
-        module.tree.flow_generators = found
-    return found
+    """The functions that yield."""
+    return {enclosing(node, ast.Lambda, *FUNCTIONS) for node in module.of_type(ast.Yield, ast.YieldFrom)}
 
 
 def is_stop_iteration(node, module):
-    resolved = qualified_name(node, module)
+    resolved = meaning(node, module)
     if isinstance(resolved, ast.ClassDef):
         return STOP_ITERATION in class_ancestors(resolved, module)
     return resolved == STOP_ITERATION
@@ -58,7 +57,7 @@ def ignores_stop_iteration(node, module):
     for statement in [ancestor for ancestor in walk_up(node) if isinstance(ancestor, ast.With)]:
         for item in statement.items:
             call = item.context_expr
-            if isinstance(call, ast.Call) and qualified_name(call.func, module) == "contextlib.suppress" and any(
+            if isinstance(call, ast.Call) and meaning(call.func, module) == "contextlib.suppress" and any(
                     suppresses_stop_iteration(argument, module) for argument in call.args):
                 return True
     return False
@@ -77,11 +76,11 @@ def suppresses_stop_iteration(argument, module):
 
 
 def is_named_stop_iteration(node, module):
-    resolved = qualified_name(node, module)
+    resolved = meaning(node, module)
     return resolved == STOP_ITERATION or (isinstance(resolved, ast.ClassDef) and resolved.name == "StopIteration")
 
 
 def is_infinite_iterator(node, module):
     if isinstance(node, ast.Name):
-        node = assigned_value(node, module)
-    return isinstance(node, ast.Call) and qualified_name(node.func, module) in INFINITE_ITERATORS
+        node = last_assigned_value(node, module)
+    return isinstance(node, ast.Call) and meaning(node.func, module) in INFINITE_ITERATORS

@@ -1,56 +1,40 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 # Derived from Pylint's pylint/checkers/utils.py. See NOTICE.
 
-"""Read a class's ancestors and attributes from the file's own syntax."""
+"""A class's ancestors as Pylint's inference finds them, and what the checks built on them read from those."""
 import ast
-import importlib
 import types
 
 from ..astutils import FUNCTIONS, decorator_names
-from .name_bindings import qualified_name
-from .values import infer
+from ..module import per_node
+from ..names import qualified_name
+from ..values.inference import infer
+from .members import class_names
 
 ENUM_CLASSES = frozenset({"enum.Enum", "enum.IntEnum", "enum.StrEnum", "enum.Flag", "enum.IntFlag"})
 DATACLASS_PSEUDO_FIELDS = frozenset({"ClassVar", "KW_ONLY", "InitVar"})
 ROUTINES = (types.FunctionType, types.BuiltinFunctionType, types.MethodDescriptorType,
             types.WrapperDescriptorType, types.ClassMethodDescriptorType, staticmethod, classmethod, property)
-# Astroid reads these modules' classes when a solution subclasses one. Importing them has no side effects.
-IMPORTABLE_MODULES = frozenset({
-    "abc", "argparse", "array", "ast", "collections", "collections.abc", "contextlib", "dataclasses", "datetime",
-    "decimal", "enum", "fractions", "functools", "html.parser", "http.server", "io", "json", "logging", "numbers",
-    "queue", "random", "socketserver", "string", "threading", "typing", "unittest", "unittest.mock"})
 
 
-def bases(class_node, module):
-    """Each base class as a ClassDef, a builtin or standard library type, or None when that isn't known."""
-    found = []
-    for base in class_node.bases:
-        if isinstance(base, ast.Subscript):
-            base = base.value
-        inferred = infer(base, module)
-        if inferred and inferred.kind == "class" and isinstance(inferred.value, (ast.ClassDef, type)):
-            found.append(inferred.value)
-        else:
-            found.append(standard_library_class(qualified_name(base, module)))
-    return found
+def inferred_bases(class_node, module):
+    """Each base class as a ClassDef or a builtin type, or None when that isn't known."""
+    bases = (base.value if isinstance(base, ast.Subscript) else base for base in class_node.bases)
+    return [_inferred_class(base, module) for base in bases]
 
 
-def standard_library_class(name):
-    """The class a dotted name such as 'unittest.TestCase' names, for modules that are safe to import."""
-    if not name or "." not in name:
-        return None
-    module_name, _, attribute = name.rpartition(".")
-    if module_name not in IMPORTABLE_MODULES:
-        return None
-    found = getattr(importlib.import_module(module_name), attribute, None)
-    return found if isinstance(found, type) else None
+def _inferred_class(expression, module):
+    inferred = infer(expression, module)
+    if inferred and inferred.kind == "class" and isinstance(inferred.value, (ast.ClassDef, type)):
+        return inferred.value
+    return None
 
 
-def ancestors(class_node, module, seen=None):
+def inferred_ancestors(class_node, module, seen=None):
     """Every known ancestor (ClassDef or builtin type), and whether all of them are known."""
     seen = seen if seen is not None else {id(class_node)}
     found, known = [], True
-    for base in bases(class_node, module):
+    for base in inferred_bases(class_node, module):
         if base is None or id(base) in seen:
             known = False
             continue
@@ -59,7 +43,7 @@ def ancestors(class_node, module, seen=None):
             found.extend(base.__mro__)
             continue
         found.append(base)
-        more, more_known = ancestors(base, module, seen)
+        more, more_known = inferred_ancestors(base, module, seen)
         found.extend(more)
         known = known and more_known
     return [ancestor for ancestor in found if ancestor is not object], known
@@ -67,33 +51,22 @@ def ancestors(class_node, module, seen=None):
 
 def overrides_method(class_node, name, module):
     """True if a known ancestor defines a method with this name."""
-    for ancestor in ancestors(class_node, module)[0]:
+    for ancestor in inferred_ancestors(class_node, module)[0]:
         if isinstance(ancestor, type):
             if isinstance(vars(ancestor).get(name), ROUTINES):
                 return True
-        elif isinstance(local_definition(ancestor, name), FUNCTIONS):
+        elif isinstance(class_names(ancestor, module).get(name), FUNCTIONS):
             return True
     return False
 
 
-def local_definition(class_node, name):
-    """The first statement in the class body that binds the name, or None."""
-    for statement in class_node.body:
-        if isinstance(statement, (*FUNCTIONS, ast.ClassDef)) and statement.name == name:
-            return statement
-        targets = _assigned_names(statement)
-        if name in targets:
-            return statement
-    return None
-
-
 def defined_in_ancestors(class_node, name, module):
     """True if a known ancestor class binds the name in its body."""
-    for ancestor in ancestors(class_node, module)[0]:
+    for ancestor in inferred_ancestors(class_node, module)[0]:
         if isinstance(ancestor, type):
             if name in vars(ancestor):
                 return True
-        elif local_definition(ancestor, name) is not None:
+        elif class_names(ancestor, module).get(name) is not None:
             return True
     return False
 
@@ -103,20 +76,19 @@ def is_enum(class_node, module):
         if qualified_name(base, module) in ENUM_CLASSES:
             return True
     return any(isinstance(ancestor, ast.ClassDef) and is_enum(ancestor, module)
-               for ancestor in ancestors(class_node, module)[0])
+               for ancestor in inferred_ancestors(class_node, module)[0])
 
 
-def instance_attributes(class_node, module):
-    """Map each attribute assigned on `self` in the class's methods to its first assignment.
+def named_instance_attributes(class_node, module):
+    """Map each attribute assigned on `self` in the class's methods to its first assignment, as the naming checks
+    see them.
 
     Astroid also makes each field of a dataclass an instance attribute, found at the field's line.
     """
-    found = getattr(class_node, "_instance_attributes", None)
-    if found is None:
-        found = class_node._instance_attributes = _find_instance_attributes(class_node, module)
-    return found
+    return _find_instance_attributes(class_node, module)
 
 
+@per_node
 def _find_instance_attributes(class_node, module):
     found = {}
     for method in class_node.body:
@@ -146,14 +118,14 @@ def _find_instance_attributes(class_node, module):
 def slots(class_node, module):
     """The attribute names allowed by `__slots__` in the class and its ancestors, or None if any has no slots."""
     names = set()
-    for node in (class_node, *ancestors(class_node, module)[0]):
+    for node in (class_node, *inferred_ancestors(class_node, module)[0]):
         if isinstance(node, type):
             return None
         declared = _declared_slots(node)
         if declared is None:
             return None
         names |= declared
-    return names if ancestors(class_node, module)[1] else None
+    return names if inferred_ancestors(class_node, module)[1] else None
 
 
 def _declared_slots(class_node):
@@ -178,8 +150,8 @@ def is_dataclass(class_node):
 
 
 def instance_attribute_in_ancestors(class_node, name, module):
-    return any(isinstance(ancestor, ast.ClassDef) and name in instance_attributes(ancestor, module)
-               for ancestor in ancestors(class_node, module)[0])
+    return any(isinstance(ancestor, ast.ClassDef) and name in named_instance_attributes(ancestor, module)
+               for ancestor in inferred_ancestors(class_node, module)[0])
 
 
 def _is_pseudo_field(annotation, module):
@@ -197,13 +169,3 @@ def _is_pseudo_field(annotation, module):
 def _takes_instance(method):
     names = decorator_names(method)
     return "staticmethod" not in names and "classmethod" not in names
-
-
-def _assigned_names(statement):
-    if isinstance(statement, ast.Assign):
-        targets = statement.targets
-    elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
-        targets = [statement.target]
-    else:
-        return ()
-    return {node.id for target in targets for node in ast.walk(target) if isinstance(node, ast.Name)}

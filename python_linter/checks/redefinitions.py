@@ -1,13 +1,14 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# Derived from Pylint's pylint/checkers/base/basic_error_checker.py and astroid's are_exclusive. See NOTICE.
+# Derived from Pylint's pylint/checkers/base/basic_error_checker.py. See NOTICE.
 
 """Functions, methods and classes defined again under a name that is already taken."""
 import ast
 
-from ..astutils import FUNCTIONS, ancestors, dotted_name, frame_of
+from ..astutils import FUNCTIONS, dotted_name, frame_of
 from ..config import DUMMY_VARIABLES
+from ..lookup import are_exclusive
+from ..names import assigned_value, local_bindings, qualified_name, scope_bindings
 from ..registry import on
-from .name_bindings import DECLARATIONS, assigned_value, bindings, lookup, qualified_name
 
 REDEFINABLE_METHODS = frozenset({"__module__"})
 SINGLE_DISPATCH = frozenset({"functools.singledispatch", "singledispatch.singledispatch"})
@@ -21,8 +22,8 @@ def function_redefined(node, module):
                                         or _registers_with(node, module, SINGLE_DISPATCH)):
         return
     frame = frame_of(node)
-    definitions = [binding for binding in bindings(frame, module).get(node.name, ())
-               if not isinstance(binding, DECLARATIONS) and not isinstance(binding.parent, ast.AnnAssign)]
+    definitions = [binding for binding in local_bindings(frame, module).get(node.name, ())
+               if not isinstance(binding.parent, ast.AnnAssign)]
     first = next((binding for binding in definitions if not _is_overload_stub(binding)), node)
     if first is node or are_exclusive(node, first):
         return
@@ -35,41 +36,6 @@ def function_redefined(node, module):
     if DUMMY_VARIABLES.match(node.name):
         return
     yield "function-redefined", node, (_kind(node, frame), _line(first))
-
-
-def are_exclusive(first, second):
-    """True if two statements are in branches of an `if` or `try` statement that can't both run."""
-    paths = {}
-    child = first
-    for parent in ancestors(first):
-        paths[id(parent)] = child
-        child = parent
-    child = second
-    for parent in ancestors(second):
-        if id(parent) in paths:
-            return _in_exclusive_branches(parent, paths[id(parent)], child)
-        child = parent
-    return False
-
-
-def _in_exclusive_branches(parent, first, second):
-    first_field, first_block = _locate(parent, first)
-    second_field, second_block = _locate(parent, second)
-    if isinstance(parent, ast.If):
-        return "test" not in (first_field, second_field) and first_field != second_field
-    if not isinstance(parent, ast.Try):
-        return False
-    if first_block is not second_block:
-        return {first_field, second_field} in ({"body", "handlers"}, {"orelse", "handlers"})
-    return first_field == second_field == "handlers" and first is not second
-
-
-def _locate(parent, child):
-    for field in parent._fields:
-        value = getattr(parent, field)
-        if value is child or (isinstance(value, list) and any(item is child for item in value)):
-            return field, value
-    return None, None
 
 
 def _redefined_by_decorator(function):
@@ -85,7 +51,8 @@ def _registers_with(function, module, dispatchers):
         if not (isinstance(target, ast.Attribute) and target.attr == "register"
                 and isinstance(target.value, ast.Name)):
             continue
-        base = next((item for item in lookup(target.value.id, function, module) if isinstance(item, FUNCTIONS)), None)
+        bindings = scope_bindings(target.value.id, function, module)
+        base = next((item for item in bindings if isinstance(item, FUNCTIONS)), None)
         if base is not None:
             return any(qualified_name(_called(item), module) in dispatchers for item in base.decorator_list)
     return False

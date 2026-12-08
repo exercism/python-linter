@@ -5,9 +5,10 @@
 """Comparisons that are redundant, misplaced or likely mistakes."""
 import ast
 
-from ..astutils import FUNCTIONS, name_values, refers_to_builtin
+from ..astutils import FUNCTIONS
+from ..names import name_values, refers_to_builtin
 from ..registry import on
-from .values import infer
+from ..values.inference import infer
 
 OPERATORS = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=",
              ast.Is: "is", ast.IsNot: "is not", ast.In: "in", ast.NotIn: "not in"}

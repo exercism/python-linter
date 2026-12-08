@@ -4,12 +4,11 @@
 """Classes that define __eq__ without __hash__."""
 import ast
 
-from ..astutils import scope_locals
 from ..registry import on
 
 
 @on(ast.ClassDef)
 def eq_without_hash(node, module):
-    names = scope_locals(node)
+    names = module.scopes.locals(node)
     if "__eq__" in names and "__hash__" not in names:
         yield "eq-without-hash", node, None

@@ -6,12 +6,12 @@ import ast
 from functools import cached_property
 
 from ...astutils import COMPREHENSIONS, FUNCTIONS
+from ...lookup import lookup
 from ...registry import on
 from . import unused
 from .annotations import annotation_names, string_annotation_names, type_comment_annotations
 from .consumer import NamesConsumer
 from .loop_variables import check_loop_variable
-from .lookup import lookup
 from .undefined import check_name
 
 SCOPE_TYPES = {ast.ClassDef: "class", ast.Lambda: "lambda", ast.FunctionDef: "function",

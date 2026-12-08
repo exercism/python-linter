@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 """The checks, listed by the kind of syntax node each one looks at."""
 import importlib
 import pkgutil

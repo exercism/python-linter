@@ -5,8 +5,12 @@
 """len() and comparisons with empty literals used where a sequence's truth value would do."""
 import ast
 
-from ..astutils import class_member, class_named, first_kind, infer_kind, refers_to_builtin, source
+from ..astutils import source
+from ..classes.bases import class_named
+from ..classes.members import find_method
+from ..names import refers_to_builtin
 from ..registry import on
+from ..values.kinds import first_kind, infer_kind
 
 TEST_PARENTS = (ast.If, ast.While, ast.IfExp, ast.Assert)
 LEN_SEQUENCE_KINDS = frozenset({"str", "tuple", "list", "set"})
@@ -121,7 +125,7 @@ def class_names(cls, module, seen=()):
 
 
 def defines_bool(cls, module):
-    return class_member(cls, "__bool__", module) is not None
+    return find_method(cls, "__bool__", module) is not None
 
 
 def message_arguments(node, literal, target):

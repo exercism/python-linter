@@ -4,7 +4,7 @@
 """Calls to the builtins listed in the bad-functions option."""
 import ast
 
-from ..astutils import DEFINITIONS, enclosing, scope_locals
+from ..astutils import DEFINITIONS, enclosing
 from ..config import BAD_FUNCTIONS
 from ..registry import on
 
@@ -17,7 +17,7 @@ def bad_builtin(node, module):
         return
     name = node.func.id
     frame = enclosing(node, ast.Module, ast.Lambda, *DEFINITIONS)
-    if name in scope_locals(frame) or name in scope_locals(module.tree):
+    if name in module.scopes.locals(frame) or name in module.scopes.locals(module.tree):
         return
     hint = HINTS.get(name)
     yield "bad-builtin", node, f"{name!r}. {hint}" if hint else repr(name)

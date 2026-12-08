@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 """Run every check over one file."""
 from .finding import Finding
 from .messages import MESSAGES
@@ -22,8 +25,7 @@ def lint(source, filename="solution.py", strict=False):
     if suppressions.skip_file:
         return []
 
-    findings = [finding("unknown-option-value", line, (action, name))
-                for line, action, name in suppressions.unknown_options]
+    findings = []
     for node_type, checks in HANDLERS.items():
         nodes = module.nodes.get(node_type)
         if not nodes:
@@ -36,7 +38,10 @@ def lint(source, filename="solution.py", strict=False):
             except Exception:
                 if strict:
                     raise
-    return sorted(finding for finding in findings if not suppressions.suppresses(finding))
+    findings = [found for found in findings if not suppressions.suppresses(found)]
+    findings += [finding("unknown-option-value", line, (action, name))
+                 for line, action, name in suppressions.unknown_options]
+    return sorted(findings)
 
 
 def finding(symbol, where, arguments=None):

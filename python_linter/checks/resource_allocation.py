@@ -4,9 +4,10 @@
 """Files, locks and other resources opened outside a `with` statement."""
 import ast
 
-from ..astutils import FUNCTIONS, ancestors, enclosing
+from ..astutils import FUNCTIONS, frame_of
+from ..lookup import are_exclusive
+from ..names import last_assigned_value, meaning
 from ..registry import on
-from .flow_inference import assigned_value, qualified_name
 
 REPLACEABLE_BY_WITH = frozenset({
     "threading.lock.acquire", "threading._RLock.acquire", "threading.Semaphore.acquire",
@@ -74,7 +75,7 @@ class Resources:
         self.findings.extend(("consider-using-with", call, None) for call in stack.values())
 
     def stack_for(self, node):
-        frame = frame_of(node)
+        frame = frame_of(node, lambdas=True)
         if isinstance(frame, FUNCTIONS):
             return self.stacks[ast.FunctionDef]
         if isinstance(frame, ast.ClassDef):
@@ -131,11 +132,6 @@ def children_in_order(node):
     return [*decorators, *(child for child in children if not any(child is item for item in decorators))]
 
 
-def frame_of(node):
-    """The module, class, function or lambda that the node is in, as astroid's frame() gives it."""
-    return enclosing(node, ast.Module, ast.ClassDef, ast.Lambda, *FUNCTIONS)
-
-
 def called_last_name(call):
     function = call.func
     if isinstance(function, ast.Attribute):
@@ -150,19 +146,19 @@ def called_name(call, module):
         instance = instance_type(function.value, module)
         if instance is not None:
             return f"{instance}.{function.attr}"
-    name = qualified_name(function, module)
+    name = meaning(function, module)
     return FUNCTION_NAMES.get(name, name) if isinstance(name, str) else None
 
 
 def instance_type(node, module):
     """The class of an object created by a call in the file, such as 'pathlib.Path' for `Path(name)`."""
     if isinstance(node, ast.Name):
-        node = assigned_value(node, module)
+        node = last_assigned_value(node, module)
     elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
         node = attribute_value(node)
     if not isinstance(node, ast.Call):
         return None
-    name = qualified_name(node.func, module)
+    name = meaning(node.func, module)
     return INSTANCE_TYPES.get(name, name) if isinstance(name, str) else None
 
 
@@ -181,17 +177,17 @@ def attribute_value(attribute):
 
 
 def inside_context_manager(node, module):
-    frame = frame_of(node)
+    frame = frame_of(node, lambdas=True)
     return isinstance(frame, FUNCTIONS) and (frame.name == "__enter__" or any(
         resolved_decorator(decorator, module) in CONTEXT_MANAGER_DECORATORS for decorator in frame.decorator_list))
 
 
 def resolved_decorator(decorator, module):
-    return qualified_name(decorator.func if isinstance(decorator, ast.Call) else decorator, module)
+    return meaning(decorator.func if isinstance(decorator, ast.Call) else decorator, module)
 
 
 def in_return(node):
-    frame = frame_of(node)
+    frame = frame_of(node, lambdas=True)
     node = node.parent
     while node is not frame:
         if isinstance(node, ast.Return):
@@ -202,7 +198,7 @@ def in_return(node):
 
 def in_with_items(node):
     """True if the nearest `with` around the call has it among its items, as Pylint judges by line numbers."""
-    frame = frame_of(node)
+    frame = frame_of(node, lambdas=True)
     current = node
     while current is not frame:
         if isinstance(current, (ast.With, ast.AsyncWith)):
@@ -216,38 +212,3 @@ def released_by_exit_stack(node):
     parent = node.parent
     return (isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute)
             and parent.func.attr == "enter_context")
-
-
-def are_exclusive(first, second):
-    """True if two nodes are in different branches of an `if`, or in a `try` and one of its handlers."""
-    first_path = {}
-    previous = first
-    for ancestor in ancestors(first):
-        first_path[id(ancestor)] = previous
-        previous = ancestor
-    previous = second
-    for ancestor in ancestors(second):
-        if id(ancestor) in first_path:
-            return exclusive_branches(ancestor, branch_of(ancestor, first_path[id(ancestor)]),
-                                      branch_of(ancestor, previous), first_path[id(ancestor)], previous)
-        previous = ancestor
-    return False
-
-
-def exclusive_branches(common, first_branch, second_branch, first_child, second_child):
-    if isinstance(common, ast.If):
-        return "test" not in (first_branch, second_branch) and first_branch != second_branch
-    if isinstance(common, ast.Try):
-        branches = {first_branch, second_branch}
-        if first_branch != second_branch:
-            return branches in ({"body", "handlers"}, {"orelse", "handlers"})
-        return first_branch == "handlers" and first_child is not second_child
-    return False
-
-
-def branch_of(parent, child):
-    for field, value in ast.iter_fields(parent):
-        if value is child or (isinstance(value, list) and any(item is child for item in value)):
-            return field
-    return None
-

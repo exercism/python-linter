@@ -1,23 +1,17 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# Derived from Pylint's pylint/checkers/classes/class_checker.py and astroid's ClassDef. See NOTICE.
+# Derived from Pylint's pylint/checkers/classes/class_checker.py, and adapted from astroid's ClassDef
+# (LGPL-2.1-or-later, https://github.com/pylint-dev/astroid). See NOTICE.
 
-"""What a class's bases are, read from the syntax of one file."""
+"""What a class's bases and ancestors are, read from the syntax of one file."""
 import ast
 import builtins
-import importlib
 import sys
 from collections import defaultdict
-from functools import cache
-from weakref import WeakKeyDictionary
 
-from ..astutils import block_of, dotted_name, scope_of
+from ..astutils import block_of, scope_of
+from ..module import per_file
+from ..names import meaning, name_values, qualified_name, refers_to_builtin, resolve
 
-# Standard library modules that are cheap and safe to import, to read the classes that solutions subclass.
-SAFE_MODULES = frozenset({
-    "abc", "argparse", "collections", "collections.abc", "dataclasses", "datetime", "decimal", "enum", "fractions",
-    "functools", "html.parser", "io", "itertools", "json", "numbers", "random", "string", "threading", "typing",
-    "unittest",
-})
 ENUM_BASES = frozenset({"enum.Enum", "enum.IntEnum", "enum.StrEnum", "enum.Flag", "enum.IntFlag", "enum.ReprEnum"})
 TYPED_BASES = frozenset({"typing.NamedTuple", "typing.TypedDict"})
 # Standard library classes that give their subclasses no public methods.
@@ -29,11 +23,12 @@ EMPTY_BASES = frozenset(
 ) | {"abc.ABC", "typing.Protocol", "typing.Generic"}
 # A base this file can't name, such as `namedtuple("Point", "x y")`, which Pylint can infer.
 UNKNOWN = "?"
+MAX_DEPTH = 8
+BUILTIN_CLASSES = {name: value for name, value in vars(builtins).items() if isinstance(value, type)}
+STANDARD_MODULES = frozenset(sys.stdlib_module_names) | {"builtins"}
 
-_INDEXES = WeakKeyDictionary()
 
-
-def resolve(expression, module, context):
+def resolve_base(expression, module, context):
     """What a base class expression refers to.
 
     Returns a ClassDef from this file, the qualified name of a builtin or standard library class
@@ -47,20 +42,14 @@ def resolve(expression, module, context):
         found = local_class(expression.id, context, module)
         if found is not None:
             return UNKNOWN if found and _has_alternatives(found, module) else found or None
-        index = _index(module)
-        if expression.id in index.imports:
-            return _standard(index.imports[expression.id])
-        if expression.id in BUILTIN_CLASSES and expression.id not in module.bound_names:
-            return f"builtins.{expression.id}"
-        return None
+        name = qualified_name(expression, module)
+        if name is None or (name.startswith("builtins.") and name.removeprefix("builtins.") not in BUILTIN_CLASSES):
+            return None
+        return _standard(name)
     if isinstance(expression, ast.Call):
         return UNKNOWN
-    name = dotted_name(expression)
-    if name is None:
-        return None
-    head, _, rest = name.partition(".")
-    imported = _index(module).imports.get(head)
-    return _standard(f"{imported}.{rest}") if imported else None
+    name = qualified_name(expression, module)
+    return _standard(name) if name else None
 
 
 def local_class(name, context, module):
@@ -69,15 +58,14 @@ def local_class(name, context, module):
     Returns the ClassDef, False if the name is a class of this file defined after `context` in the
     same scope, or None if no class of that name is visible.
     """
-    index = _index(module)
-    candidates = index.classes.get(name)
+    candidates = _classes_by_name(module).get(name)
     if not candidates:
         return None
     first = True
     scope = scope_of(context)
     while scope is not None:
         if first or not isinstance(scope, ast.ClassDef):
-            here = [candidate for candidate in candidates if index.class_scopes[candidate] is scope]
+            here = [candidate for candidate in candidates if scope_of(candidate) is scope]
             if here:
                 if not first:
                     return here[-1]
@@ -90,10 +78,9 @@ def local_class(name, context, module):
 
 def _has_alternatives(klass, module):
     """True if another class of the same name in the same scope is defined in another block, such as an `else`."""
-    index = _index(module)
-    block = block_of(klass)
-    return any(block_of(other) is not block and index.class_scopes[other] is index.class_scopes[klass]
-               for other in index.classes[klass.name])
+    block, scope = block_of(klass), scope_of(klass)
+    others = _classes_by_name(module)[klass.name]
+    return any(block_of(other) is not block and scope_of(other) is scope for other in others)
 
 
 def ancestors(klass, module):
@@ -147,7 +134,7 @@ def direct_bases(klass, module):
     """The resolved bases of a class. A class with no bases has 'builtins.object'."""
     if not klass.bases:
         return ["builtins.object"]
-    return [base for base in (resolve(base, module, klass) for base in klass.bases) if base is not None]
+    return [base for base in (resolve_base(base, module, klass) for base in klass.bases) if base is not None]
 
 
 def class_type(klass, module, seen=None):
@@ -188,20 +175,10 @@ def is_metaclass(klass, module, seen=None):
     return False
 
 
-@cache
 def runtime_class(name):
-    """The class for a qualified name such as 'builtins.dict' or 'unittest.TestCase', or None.
-
-    Only builtins and the modules in SAFE_MODULES are looked up, since importing a module can have side effects.
-    """
+    """The builtin class for a qualified name such as 'builtins.dict', or None."""
     module_name, _, attribute = name.rpartition(".")
-    if module_name == "builtins":
-        found = BUILTIN_CLASSES.get(attribute)
-    elif module_name in SAFE_MODULES:
-        found = getattr(importlib.import_module(module_name), attribute, None)
-    else:
-        found = None
-    return found if isinstance(found, type) else None
+    return BUILTIN_CLASSES.get(attribute) if module_name == "builtins" else None
 
 
 def _standard(name):
@@ -209,36 +186,56 @@ def _standard(name):
     return name if name.split(".")[0] in STANDARD_MODULES else None
 
 
-class _Index:
-    """Facts about one file that several class checks share."""
-
-    def __init__(self, module):
-        self.classes = defaultdict(list)
-        self.class_scopes = {}
-        for node in sorted(module.of_type(ast.ClassDef), key=lambda node: node.lineno):
-            self.class_scopes[node] = scope_of(node)
-            self.classes[node.name].append(node)
-        self.imports = {}
-        for node in sorted(module.of_type(ast.Import, ast.ImportFrom), key=lambda node: node.lineno):
-            for alias in node.names:
-                if isinstance(node, ast.Import):
-                    bound = alias.asname or alias.name.split(".")[0]
-                    self.imports[bound] = alias.name if alias.asname else bound
-                elif not node.level and alias.name != "*":
-                    self.imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+@per_file
+def _classes_by_name(module):
+    """Each class name in the file, with the classes of that name in source order."""
+    found = defaultdict(list)
+    for node in sorted(module.of_type(ast.ClassDef), key=lambda node: node.lineno):
+        found[node.name].append(node)
+    return found
 
 
-def imports(module):
-    """{bound name: qualified name} for the file's absolute imports, such as {'Enum': 'enum.Enum'}."""
-    return _index(module).imports
+def class_named(node, module):
+    """The class defined in the file that a Name refers to, or None."""
+    values = name_values(node, module) if isinstance(node, ast.Name) else None
+    return values[0] if values and len(values) == 1 and isinstance(values[0], ast.ClassDef) else None
 
 
-def _index(module):
-    index = _INDEXES.get(module)
-    if index is None:
-        index = _INDEXES[module] = _Index(module)
-    return index
+def class_ancestors(class_node, module, seen=None):
+    """The qualified names of a class's bases, and those of its bases defined in the file, recursively."""
+    seen = seen if seen is not None else set()
+    names = set()
+    for base in class_node.bases:
+        resolved = meaning(base, module)
+        if isinstance(resolved, ast.ClassDef):
+            if resolved not in seen:
+                seen.add(resolved)
+                names.add(resolved.name)
+                names |= class_ancestors(resolved, module, seen)
+        elif isinstance(resolved, str):
+            names.add(resolved)
+    return names
 
 
-BUILTIN_CLASSES = {name: value for name, value in vars(builtins).items() if isinstance(value, type)}
-STANDARD_MODULES = frozenset(sys.stdlib_module_names) | {"builtins"}
+def lineage(cls, module):
+    """The class and its bases, each a ClassDef from this file or a builtin type. None if a base is unknown."""
+    found, pending = [], [cls]
+    while pending:
+        klass = pending.pop(0)
+        if any(klass is seen for seen in found):
+            continue
+        found.append(klass)
+        if isinstance(klass, type):
+            continue
+        if len(found) > MAX_DEPTH:
+            return None
+        for base in klass.bases:
+            builtin = getattr(builtins, base.id) if refers_to_builtin(base, module) else None
+            if isinstance(builtin, type):
+                pending.append(builtin)
+                continue
+            resolved = resolve(base, module)
+            if not isinstance(resolved, ast.ClassDef) or resolved is cls:
+                return None
+            pending.append(resolved)
+    return found

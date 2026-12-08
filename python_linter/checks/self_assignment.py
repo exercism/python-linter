@@ -4,7 +4,8 @@
 """Assigning to a method's self or cls argument."""
 import ast
 
-from ..astutils import FUNCTIONS, all_arguments, frame_of, is_builtin, scope_of
+from ..astutils import FUNCTIONS, all_arguments, frame_of, scope_of
+from ..names import refers_to_builtin
 from ..registry import on
 
 
@@ -29,5 +30,5 @@ def self_cls_assignment(node, module):
 
 
 def _is_static(function, module):
-    return any(isinstance(decorator, ast.Name) and decorator.id == "staticmethod" and is_builtin(decorator, module)
-               for decorator in function.decorator_list)
+    return any(isinstance(decorator, ast.Name) and decorator.id == "staticmethod"
+               and refers_to_builtin(decorator, module) for decorator in function.decorator_list)

@@ -4,21 +4,16 @@
 
 """The names each scope binds, with their binding nodes in the order astroid's rebuilder adds them."""
 import ast
-import importlib
-import importlib.util
-import sys
 
 from .astutils import SCOPES
-from .module import Module
 
 # Fields that hold names, flags or operators. The other fields hold child nodes.
 NON_NODE_FIELDS = frozenset({"ctx", "op", "ops", "id", "attr", "arg", "name", "names", "module", "level", "rest",
-                             "type_comment", "kind", "conversion", "is_async", "simple", "type_ignores", "tag",
+                             "type_comment", "kind", "conversion", "is_async", "is_lazy", "simple", "type_ignores", "tag",
                              "kwd_attrs"})
 _NODE_FIELDS = {ast.Constant: (), ast.MatchSingleton: ()}
 # astroid binds these in every class body before anything else.
 CLASS_IMPLICIT_LOCALS = ("__module__", "__qualname__", "__annotations__")
-_WILDCARD_NAMES = {}
 
 
 def build_locals(scopes):
@@ -36,7 +31,7 @@ def generic_children(node):
         value = getattr(node, field, None)
         if type(value) is list:
             found.extend(item for item in value if item is not None)
-        elif value is not None:
+        elif isinstance(value, ast.AST):
             found.append(value)
     return found
 
@@ -202,41 +197,9 @@ class _LocalsBuilder:
             self.scopes.future_imports.update(alias.name for alias in node.names)
         for alias in node.names:
             if alias.name == "*":
-                names = wildcard_names(node.module) if not node.level else ()
-            else:
-                names = (alias.asname or alias.name,)
-            for name in names:
-                owner = self.scopes.root if name in global_names else self.owner(node)
-                bindings = self.scopes.locals(owner).setdefault(name, [])
-                bindings.append(node)
-                bindings.sort(key=self.scopes.fromlineno)
-
-
-def wildcard_names(module_name):
-    """The public names that `from <module> import *` binds, for standard library modules.
-
-    astroid reads the imported module to find them. Other modules bind nothing here, as they do in astroid
-    when it can't find the module.
-    """
-    if not module_name or module_name.split(".")[0] not in sys.stdlib_module_names:
-        return ()
-    if module_name not in _WILDCARD_NAMES:
-        _WILDCARD_NAMES[module_name] = ()
-        _WILDCARD_NAMES[module_name] = _read_public_names(module_name)
-    return _WILDCARD_NAMES[module_name]
-
-
-def _read_public_names(module_name):
-    try:
-        spec = importlib.util.find_spec(module_name)
-        if spec is None:
-            return ()
-        if spec.origin and spec.origin.endswith(".py"):
-            with open(spec.origin, encoding="utf-8") as file:
-                imported = Module(file.read(), spec.origin)
-            names = imported.scopes.locals(imported.tree)
-        else:
-            names = dir(importlib.import_module(module_name))
-    except (ImportError, OSError, SyntaxError, ValueError):
-        return ()
-    return tuple(name for name in names if not name.startswith("_"))
+                continue
+            name = alias.asname or alias.name
+            owner = self.scopes.root if name in global_names else self.owner(node)
+            bindings = self.scopes.locals(owner).setdefault(name, [])
+            bindings.append(node)
+            bindings.sort(key=self.scopes.fromlineno)

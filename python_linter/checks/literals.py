@@ -4,7 +4,8 @@
 """Calls to list() and dict() that could be literals."""
 import ast
 
-from ..astutils import refers_to_builtin, source
+from ..astutils import source
+from ..names import refers_to_builtin
 from ..registry import on
 
 MAX_SUGGESTION_LENGTH = 64

@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 """`# pylint: disable=...` comments, and which findings they switch off."""
 import ast
 import re
@@ -9,6 +12,7 @@ from .pylint_names import NAMES, OLD_NAMES
 
 PRAGMA = re.compile(r"#.*?\bpylint:\s*([^#\n]*)")
 ACTION = re.compile(r"\b(disable-next|disable-msg|disable|enable-msg|enable)\s*=\s*([\w\-]+(?:\s*,\s*[\w\-]+)*)")
+MESSAGE_ID = re.compile(r"[a-zA-Z]\d{4}")
 SKIP_FILE = re.compile(r"\bskip-file\b|\bdisable-all\b")
 CATEGORIES = frozenset("IRCWEF")
 BLOCK_FIELDS = ("body", "orelse", "finalbody")
@@ -48,22 +52,31 @@ class Suppressions:
                 return
             for action, value in ACTION.findall(text):
                 action = action.removesuffix("-msg")
-                names = frozenset(name.strip() for name in value.split(","))
-                names |= {symbol for name in names for symbol in OLD_NAMES.get(name, ())}
+                names = [normalised(name) for name in value.split(",")]
                 if action == "disable" and "all" in names:
                     self.skip_file = True
                     return
-                self._report_unknown(names, action, line)
                 if action == "disable-next":
-                    self._ranges.append((line + 1, line + 1, names, False))
+                    lines = (line + 1, line + 1)
                 else:
                     first, last = covered_lines(module.tree, line)
-                    self._ranges.append((first, last, names, action == "enable"))
+                    lines = (line if action == "enable" else first, last)
+                for name in names:
+                    self._apply(name, action, line, lines)
 
-    def _report_unknown(self, names, action, line):
-        for name in sorted(names):
-            if name not in NAMES and name not in CATEGORIES and name != "all":
+    def _apply(self, name, action, line, lines):
+        """Pylint handles the names in a comment one at a time, so a name can switch off the report of a later one."""
+        if name not in NAMES and name not in CATEGORIES and name != "all":
+            if not self.disables("unknown-option-value", line):
                 self.unknown_options.append((line, action, name))
+            return
+        names = frozenset({name, *OLD_NAMES.get(name, ())})
+        self._ranges.append((*lines, names, action == "enable"))
+
+
+def normalised(name):
+    name = name.strip()
+    return name.upper() if MESSAGE_ID.fullmatch(name) else name
 
 
 def covered_lines(tree, line):

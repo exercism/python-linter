@@ -7,8 +7,8 @@ import itertools
 from collections import Counter, defaultdict
 
 from ..astutils import source
+from ..graph import get_cycles, get_paths
 from ..registry import on
-from .comparison_graph import get_cycles, get_paths
 
 ORDERING = {ast.Lt: "<", ast.Gt: ">", ast.Eq: "==", ast.LtE: "<=", ast.GtE: ">="}
 FLIPPED = {"<": ">", "<=": ">="}

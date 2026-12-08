@@ -7,14 +7,17 @@ from functools import partial
 from pathlib import Path
 
 from ..astutils import DEFINITIONS, FUNCTIONS, enclosing, frame_of
+from ..classes.inferred import (
+    defined_in_ancestors, instance_attribute_in_ancestors, is_dataclass, is_enum, named_instance_attributes,
+    overrides_method,
+)
 from ..config import BAD_NAME_PATTERNS, BAD_NAMES, GOOD_NAMES
-from ..registry import on
-from .classes import (defined_in_ancestors, instance_attribute_in_ancestors, instance_attributes, is_dataclass,
-                      is_enum, overrides_method)
-from .naming_rules import (HUMAN_READABLE, assignment_of, enum_member_names, is_class_variable_final, is_final,
+from ..module import per_file
+from ..naming_styles import (HUMAN_READABLE, assignment_of, enum_member_names, is_class_variable_final, is_final,
                            is_property, is_type_alias_annotation, module_level_name_type, redefines_import,
                            style_hint)
-from .values import infer
+from ..registry import on
+from ..values.inference import infer
 
 FRAMES = (ast.Module, *DEFINITIONS, ast.Lambda)
 TYPE_PARAMETERS = {ast.TypeVar: "typevar", ast.ParamSpec: "paramspec", ast.TypeVarTuple: "typevartuple"}
@@ -35,7 +38,7 @@ def module_name_of(module):
 @on(ast.ClassDef)
 def class_names(node, module):
     yield from check_name("class", node.name, node)
-    for name, first in instance_attributes(node, module).items():
+    for name, first in named_instance_attributes(node, module).items():
         if not instance_attribute_in_ancestors(node, name, module) and not is_final(first):
             yield from check_name("attr", name, first)
 
@@ -120,13 +123,12 @@ def is_function_local(name, function, module):
     return name not in global_names(module).get(function, ())
 
 
+@per_file
 def global_names(module):
     """For each function, the names that its `global` statements hand to the module."""
-    found = getattr(module.tree, "_global_names", None)
-    if found is None:
-        found = module.tree._global_names = {}
-        for statement in module.of_type(ast.Global):
-            found.setdefault(frame_of(statement), set()).update(statement.names)
+    found = {}
+    for statement in module.of_type(ast.Global):
+        found.setdefault(frame_of(statement), set()).update(statement.names)
     return found
 
 

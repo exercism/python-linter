@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 """Lint the files named on the command line and print each finding."""
 import sys
 from pathlib import Path

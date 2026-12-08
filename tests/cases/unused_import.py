@@ -6,7 +6,7 @@ import collections.abc  # [unused-import]
 import json as _json  # [unused-import]
 import csv as unused_csv
 from math import pi, tau  # [unused-import]
-from string import *  # [unused-wildcard-import]
+from string import *  # [theirs: unused-wildcard-import]
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:

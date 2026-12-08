@@ -6,12 +6,11 @@ import ast
 import tokenize
 from collections import Counter
 
-from ..astutils import docstring_node, is_builtin_call
-from ..local_values import resolve
+from ..astutils import docstring_node
+from ..config import CHECK_QUOTE_CONSISTENCY, CHECK_STR_CONCAT_OVER_LINE_JUMPS
+from ..names import is_builtin_call, resolve
 from ..registry import on
 
-CHECK_QUOTE_CONSISTENCY = True
-CHECK_STR_CONCAT_OVER_LINE_JUMPS = True
 
 ESCAPE_CHARACTERS = "abfnrtvx\n\r\t\\'\"01234567"
 UNICODE_ESCAPE_CHARACTERS = "uUN"

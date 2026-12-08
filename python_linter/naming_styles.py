@@ -5,32 +5,29 @@
 import ast
 import re
 
-from ..astutils import FUNCTIONS, LOOPS, ancestors, enclosing, frame_of
-from .name_bindings import bindings, qualified_name
-from .values import infer
+from .astutils import FUNCTIONS, LOOPS, ancestors, enclosing, frame_of
+from .config import NAMING_STYLES, PROPERTY_CLASSES
+from .lookup import are_exclusive
+from .names import local_bindings, qualified_name
+from .values.inference import infer
 
 SNAKE_CASE = re.compile(r"([^\W\dA-Z][^\WA-Z]*|_[^\WA-Z]*|__[^\WA-Z\d_][^\WA-Z]+__)$")
 SNAKE_CASE_MODULE = re.compile(r"[^\W\dA-Z][^\WA-Z]*$")
 UPPER_CASE = re.compile(r"([^\W\da-z][^\Wa-z]*|__.*__)$")
 PASCAL_CASE = re.compile(r"[^\W\da-z][^\W_]*$")
 ANY = re.compile(".*")
+STYLE_PATTERNS = {"snake_case": SNAKE_CASE, "UPPER_CASE": UPPER_CASE, "PascalCase": PASCAL_CASE, "any": ANY}
+# Pylint's snake_case style has its own pattern for module names and comprehension variables.
+KIND_PATTERNS = {("snake_case", "module"): SNAKE_CASE_MODULE, ("snake_case", "inlinevar"): SNAKE_CASE_MODULE}
+PREDEFINED_PATTERNS = {
+    "typevar": re.compile(r"^_{0,2}(?!T[A-Z])(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:T)?(?<!Type))(?:_co(?:ntra)?)?$"),
+    "paramspec": re.compile(r"^_{0,2}(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:P)?(?<!Type))$"),
+    "typevartuple": re.compile(r"^_{0,2}(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:Ts)?(?<!Type))$"),
+    "typealias": re.compile(r"^_{0,2}(?!T[A-Z]|Type)[A-Z]+[a-z0-9]+(?:[A-Z][a-z0-9]+)*$"),
+}
 STYLES = {
-    "module": ("snake_case", SNAKE_CASE_MODULE),
-    "const": ("UPPER_CASE", UPPER_CASE),
-    "class": ("PascalCase", PASCAL_CASE),
-    "function": ("snake_case", SNAKE_CASE),
-    "method": ("snake_case", SNAKE_CASE),
-    "attr": ("snake_case", SNAKE_CASE),
-    "argument": ("snake_case", SNAKE_CASE),
-    "variable": ("snake_case", SNAKE_CASE),
-    "class_attribute": ("any", ANY),
-    "class_const": ("UPPER_CASE", UPPER_CASE),
-    "inlinevar": ("snake_case", SNAKE_CASE_MODULE),
-    "typevar": ("predefined", re.compile(
-        r"^_{0,2}(?!T[A-Z])(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:T)?(?<!Type))(?:_co(?:ntra)?)?$")),
-    "paramspec": ("predefined", re.compile(r"^_{0,2}(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:P)?(?<!Type))$")),
-    "typevartuple": ("predefined", re.compile(r"^_{0,2}(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:Ts)?(?<!Type))$")),
-    "typealias": ("predefined", re.compile(r"^_{0,2}(?!T[A-Z]|Type)[A-Z]+[a-z0-9]+(?:[A-Z][a-z0-9]+)*$")),
+    **{kind: (style, KIND_PATTERNS.get((style, kind), STYLE_PATTERNS[style])) for kind, style in NAMING_STYLES.items()},
+    **{kind: ("predefined", pattern) for kind, pattern in PREDEFINED_PATTERNS.items()},
 }
 HINTS = {kind: (pattern, f"{style} naming style ({pattern.pattern!r} pattern)")
          for kind, (style, pattern) in STYLES.items()}
@@ -46,10 +43,6 @@ VARIABLE = "variable"
 # The analyzer's image has no typing_extensions, so Pylint can't tell what its names are.
 TYPE_VARIABLES = {"typing.TypeVar": "typevar", "typing.ParamSpec": "paramspec", "typing.TypeVarTuple": "typevartuple"}
 UNIONS = frozenset({"typing.Union"})
-PROPERTY_CLASSES = frozenset({"abc.abstractproperty", "cached_property.cached_property",
-                              "cached_property.threaded_cached_property", "cached_property.cached_property_with_ttl",
-                              "cached_property.threaded_cached_property_with_ttl"})
-PROPERTY_NAMES = frozenset(name.rsplit(".", 1)[-1] for name in PROPERTY_CLASSES)
 IMPORT_ERRORS = frozenset({"ImportError", "ModuleNotFoundError"})
 ASSIGNMENTS = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.For, ast.AsyncFor, ast.With, ast.AsyncWith,
                ast.comprehension, ast.NamedExpr, ast.TypeAlias)
@@ -100,7 +93,7 @@ def module_level_name_type(name, statement, module):
     if _any_uninferable(name, module) and UPPER_CASE.match(name.id):
         return None
     name_type = VARIABLE
-    others = bindings(module.tree, module).get(name.id, [])
+    others = local_bindings(module.tree, module).get(name.id, [])
     if len(others) > 1 and all(are_exclusive(first, second) for index, first in enumerate(others)
                                for second in others[index + 1:]):
         name_type = CONST
@@ -194,43 +187,6 @@ def in_dunder_main_block(node):
     return False
 
 
-def are_exclusive(first, second):
-    """True if the two nodes sit in branches of one if or try that can't both run."""
-    first_path = {id(node): child for node, child in _ancestor_pairs(first)}
-    for node, child in _ancestor_pairs(second):
-        other = first_path.get(id(node))
-        if other is None:
-            continue
-        if other is child:
-            return False
-        first_branch, second_branch = _branch(node, other), _branch(node, child)
-        return first_branch is not None and second_branch is not None and first_branch != second_branch
-    return False
-
-
-def _ancestor_pairs(node):
-    child = node
-    for parent in ancestors(node):
-        yield parent, child
-        child = parent
-
-
-def _branch(node, child):
-    """Which branch of an if or try holds the child. A `finally` block runs with every other branch."""
-    if isinstance(node, ast.If):
-        fields = ("body", "orelse")
-    elif isinstance(node, (ast.Try, ast.TryStar)):
-        fields = ("body", "orelse", "handlers")
-    else:
-        return None
-    for field in fields:
-        if any(item is child for item in getattr(node, field)):
-            if field == "handlers":
-                return id(child)
-            return "body" if field == "orelse" and not isinstance(node, ast.If) else field
-    return None
-
-
 def _meets_exception_for_non_consts(inferred, name):
     return inferred.kind != "const" and SNAKE_CASE.match(name) is not None
 
@@ -241,7 +197,7 @@ def _main_block_type(name):
 
 def _reassigned_in_scope(name, module):
     """True if the module's own code binds the name on another line. A `global` in a function doesn't count."""
-    for node in bindings(module.tree, module).get(name.id, []):
+    for node in local_bindings(module.tree, module).get(name.id, []):
         if isinstance(node, (ast.Name, *FUNCTIONS, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
             if node.lineno != name.lineno and frame_of(node) is module.tree:
                 return True
@@ -249,7 +205,7 @@ def _reassigned_in_scope(name, module):
 
 
 def _any_uninferable(name, module):
-    for node in bindings(module.tree, module).get(name.id, []):
+    for node in local_bindings(module.tree, module).get(name.id, []):
         if isinstance(node, ast.Name):
             statement = assignment_of(node)
             value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) else None

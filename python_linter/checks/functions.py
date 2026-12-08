@@ -5,8 +5,8 @@
 import ast
 
 from ..astutils import FUNCTIONS, all_arguments, frame_of, scope_of
+from ..names import assigned_value, local_bindings, qualified_name, refers_to_builtin, single_binding
 from ..registry import on
-from .name_bindings import assigned_value, bindings, qualified_name, refers_to_builtin, single_binding
 
 MUTABLE_LITERALS = {ast.List: "builtins.list", ast.Dict: "builtins.dict", ast.Set: "builtins.set"}
 MUTABLE_TYPES = {
@@ -150,7 +150,7 @@ def _name_may_change(name, lam, module):
         return True
     scope = scope_of(lam)
     if any(isinstance(binding, REASSIGNMENTS) and binding.lineno > lam.lineno
-           for binding in bindings(scope, module).get(name.id, ())):
+           for binding in local_bindings(scope, module).get(name.id, ())):
         return True
     return any(isinstance(target, ast.Name) and target.id == name.id and target.lineno > lam.lineno
                and _inside(statement, scope)
@@ -160,7 +160,7 @@ def _name_may_change(name, lam, module):
 def _resolves_to_parameter(name, lam, module):
     scope = scope_of(name)
     while scope is not lam:
-        if name.id in bindings(scope, module):
+        if name.id in local_bindings(scope, module):
             return False
         scope = scope_of(scope)
     return any(argument.arg == name.id for argument in all_arguments(lam))

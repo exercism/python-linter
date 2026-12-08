@@ -4,7 +4,8 @@
 """Unpacking a sequence into the wrong number of names."""
 import ast
 
-from ..astutils import FUNCTIONS, dotted_name, is_builtin_call, is_method, scope_of, source, walk_scope
+from ..astutils import FUNCTIONS, dotted_name, is_method, scope_of, source, walk_scope
+from ..names import binding_scope, is_builtin_call, local_bindings, scope_bindings
 from ..registry import on
 
 SEQUENCES = (ast.Tuple, ast.List, ast.Set)
@@ -49,16 +50,16 @@ def infer_sequence(expression, module, depth=0):
             return None
         return expression, len(expression.elts)
     if isinstance(expression, ast.Name):
-        if _is_named_tuple_self(expression):
+        if _is_named_tuple_self(expression, module):
             cls = scope_of(expression).parent
             return cls, _named_tuple_field_count(cls)
         return infer_sequence(_single_assigned_value(expression, module), module, depth + 1)
     if isinstance(expression, ast.Attribute):
-        return infer_sequence(_instance_attribute_value(expression), module, depth + 1)
+        return infer_sequence(_instance_attribute_value(expression, module), module, depth + 1)
     if isinstance(expression, ast.Call):
         if is_builtin_call(expression, module, *BUILTIN_SEQUENCES):
             return _builtin_sequence(expression, module, depth)
-        called = _called_definition(expression)
+        called = _called_definition(expression, module)
         if isinstance(called, ast.FunctionDef):
             return infer_sequence(_single_return_value(called), module, depth + 1)
     return None
@@ -97,10 +98,8 @@ def _single_assigned_value(name, module):
     """The value of the one plain assignment to a name that the name can see, or None."""
     if any(name.id in statement.names for statement in module.of_type(ast.Global, ast.Nonlocal)):
         return None
-    binding = _single_binding(name)
-    if binding is None:
-        return None
-    return _assigned_value(binding)
+    binding = _single_binding(name, module)
+    return _assigned_value(binding) if binding is not None else None
 
 
 def _assigned_value(target):
@@ -113,70 +112,39 @@ def _assigned_value(target):
     return None
 
 
-def _single_binding(name):
+def _single_binding(name, module):
     """The node that binds a name, if exactly one statement in the nearest scope that binds it does so.
 
     In the name's own scope, astroid only sees a binding that comes before the name.
     """
-    scope = scope_of(name)
-    own_scope = scope
-    while scope is not None:
-        bindings = _bindings(scope, name.id)
-        if bindings:
-            if len(bindings) != 1 or (scope is own_scope and bindings[0].lineno > name.lineno):
-                return None
-            return bindings[0]
-        scope = scope_of(scope)
-        while isinstance(scope, ast.ClassDef):
-            scope = scope_of(scope)
-    return None
+    found = scope_bindings(name.id, name, module)
+    if len(found) != 1 or (not binding_scope(name, module)[1] and found[0].lineno > name.lineno):
+        return None
+    return found[0]
 
 
-def _bindings(scope, name):
-    found = []
-    if isinstance(scope, (*FUNCTIONS, ast.Lambda)):
-        arguments = scope.args
-        for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
-                         arguments.vararg, arguments.kwarg]:
-            if argument is not None and argument.arg == name:
-                found.append(argument)
-    for node in walk_scope(scope):
-        if isinstance(node, ast.Name):
-            if node.id == name and not isinstance(node.ctx, ast.Load):
-                found.append(node)
-        elif isinstance(node, (*FUNCTIONS, ast.ClassDef)):
-            if node.name == name:
-                found.append(node)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            found.extend(node for alias in node.names if (alias.asname or alias.name).split(".")[0] == name)
-        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
-            if node.name == name:
-                found.append(node)
-    return found
-
-
-def _called_definition(call):
+def _called_definition(call, module):
     """The node that defines what a call calls, for a call of a name or of a method on self, or None."""
     function = call.func
     if isinstance(function, ast.Name):
-        return _single_binding(function)
+        return _single_binding(function, module)
     if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name):
         method = scope_of(call)
-        if _is_instance_argument(function.value, method):
-            return _class_method(method.parent, function.attr)
+        if _is_instance_argument(function.value, method, module):
+            return _class_method(method.parent, function.attr, module)
     return None
 
 
-def _is_instance_argument(name, method):
+def _is_instance_argument(name, method, module):
     """True if a name is the first argument of the method it is in, and the method isn't static."""
     if not is_method(method) or _decorated_with(method, "staticmethod"):
         return False
     arguments = [*method.args.posonlyargs, *method.args.args]
-    return bool(arguments) and arguments[0].arg == name.id and _single_binding(name) is arguments[0]
+    return bool(arguments) and arguments[0].arg == name.id and _single_binding(name, module) is arguments[0]
 
 
-def _class_method(cls, name):
-    bindings = _bindings(cls, name)
+def _class_method(cls, name, module):
+    bindings = local_bindings(cls, module).get(name, [])
     if len(bindings) != 1 or not isinstance(bindings[0], ast.FunctionDef):
         return None
     for node in ast.walk(cls):
@@ -185,19 +153,19 @@ def _class_method(cls, name):
     return bindings[0]
 
 
-def _instance_attribute_value(attribute):
+def _instance_attribute_value(attribute, module):
     """The value of `self.name` if the class assigns it once, in one of its methods, and not in its body."""
     method = scope_of(attribute)
-    if not (isinstance(attribute.value, ast.Name) and _is_instance_argument(attribute.value, method)
+    if not (isinstance(attribute.value, ast.Name) and _is_instance_argument(attribute.value, method, module)
             and not _decorated_with(method, "classmethod")):
         return None
     cls = method.parent
-    if _bindings(cls, attribute.attr):
+    if attribute.attr in local_bindings(cls, module):
         return None
     values = []
     for node in ast.walk(cls):
         if (isinstance(node, ast.Attribute) and node.attr == attribute.attr and not isinstance(node.ctx, ast.Load)
-                and isinstance(node.value, ast.Name) and _is_instance_argument(node.value, scope_of(node))):
+                and isinstance(node.value, ast.Name) and _is_instance_argument(node.value, scope_of(node), module)):
             values.append(_assigned_value(node))
     return values[0] if len(values) == 1 else None
 
@@ -212,9 +180,9 @@ def _single_return_value(function):
     return returns[0].value if len(returns) == 1 else None
 
 
-def _is_named_tuple_self(name):
+def _is_named_tuple_self(name, module):
     method = scope_of(name)
-    return (is_method(method) and _is_named_tuple(method.parent) and _is_instance_argument(name, method)
+    return (is_method(method) and _is_named_tuple(method.parent) and _is_instance_argument(name, method, module)
             and not _decorated_with(method, "classmethod"))
 
 

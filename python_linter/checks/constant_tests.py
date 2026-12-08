@@ -8,8 +8,9 @@ import sys
 import types
 
 from ..astutils import FUNCTIONS
+from ..classes.members import attribute_member
+from ..names import assigned_value, refers_to_builtin, single_binding
 from ..registry import on
-from .name_bindings import assigned_value, class_member, refers_to_builtin, single_binding
 
 CONSTANT_TESTS = (ast.Constant, ast.Dict, ast.Tuple, ast.Set, ast.List, ast.GeneratorExp, ast.Lambda)
 COMPUTED_TESTS = (ast.Call, ast.BinOp, ast.BoolOp, ast.UnaryOp, ast.Subscript)
@@ -79,7 +80,7 @@ def _member_kind(attribute, module):
     """The kind of `receiver.name` for a method or nested class of a class in the file."""
     if _is_builtin_method(attribute, module):
         return "object"
-    found = class_member(attribute, module)
+    found = attribute_member(attribute, module)
     if found is None:
         return None
     _, member, _ = found

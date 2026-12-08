@@ -5,8 +5,9 @@
 import ast
 import builtins
 
-from ..astutils import SCOPES, is_builtin, source
-from ..local_values import lineage, resolve
+from ..astutils import SCOPES, source
+from ..classes.bases import lineage
+from ..names import refers_to_builtin, resolve
 from ..registry import on
 
 TRY_NODES = (ast.Try, ast.TryStar)
@@ -84,7 +85,7 @@ def exception_class(expr, module):
     """The exception class that a name refers to: a builtin exception, a class from this file, or None."""
     if not isinstance(expr, ast.Name):
         return None
-    if is_builtin(expr, module):
+    if refers_to_builtin(expr, module):
         kind = getattr(builtins, expr.id)
         return kind if isinstance(kind, type) and issubclass(kind, BaseException) else None
     found = resolve(expr, module)

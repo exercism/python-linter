@@ -5,8 +5,8 @@
 import ast
 
 from ..astutils import FUNCTIONS, enclosing
+from ..names import local_bindings
 from ..registry import on
-from .name_bindings import bindings
 
 SYMBOLS = {"eval": "eval-used", "exec": "exec-used"}
 FRAMES = (ast.Module, ast.ClassDef, ast.Lambda, *FUNCTIONS)
@@ -18,6 +18,6 @@ def eval_used(node, module):
     if not isinstance(function, ast.Name) or function.id not in SYMBOLS:
         return
     frame = enclosing(node, *FRAMES)
-    if function.id in bindings(frame, module) or function.id in bindings(module.tree, module):
+    if function.id in local_bindings(frame, module) or function.id in local_bindings(module.tree, module):
         return
     yield SYMBOLS[function.id], node, None

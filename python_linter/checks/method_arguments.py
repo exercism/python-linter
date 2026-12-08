@@ -3,9 +3,9 @@
 
 """The first parameter of a method, and defaults before *args."""
 from ..astutils import FUNCTIONS
+from ..classes.bases import is_metaclass
+from ..classes.members import first_parameter, method_type, owner_class
 from ..registry import on
-from .class_info import is_metaclass
-from .class_members import first_parameter, method_type, owner_class
 
 
 @on(*FUNCTIONS)

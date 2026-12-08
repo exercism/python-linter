@@ -5,8 +5,8 @@
 import ast
 import builtins
 
-from ..astutils import (DEFINITIONS, FUNCTIONS, ancestors, decorator_names, enclosing, is_builtin_call, is_method,
-                        name_values, walk_scope)
+from ..astutils import DEFINITIONS, FUNCTIONS, ancestors, decorator_names, enclosing, is_method, walk_scope
+from ..names import is_builtin_call, name_values, refers_to_builtin
 from ..registry import on
 
 ALTERNATIVES = {
@@ -147,7 +147,7 @@ def is_class_or_module(node, module):
         return (is_builtin_call(node, module, "type") and len(node.args) == 1) or is_generator_call(node, module)
     if not isinstance(node, ast.Name):
         return False
-    if node.id not in module.bound_names:
+    if refers_to_builtin(node, module):
         return callable(builtins.__dict__.get(node.id))
     values = name_values(node, module)
     if not values:
@@ -166,7 +166,7 @@ def is_instance(node):
 
 def is_generator_call(node, module):
     """True for a call to a generator function defined in the file."""
-    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in module.bound_names):
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
         return False
     values = name_values(node.func, module)
     return bool(values) and len(values) == 1 and isinstance(values[0], FUNCTIONS) and any(

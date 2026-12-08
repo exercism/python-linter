@@ -7,9 +7,12 @@ import functools
 import itertools
 import operator
 
-from ...astutils import FUNCTIONS
+from ...astutils import FUNCTIONS, in_lambda_body
+from ...classes.members import instance_class
+from ...lookup import lookup
+from ...module import per_node
+from ...names import refers_to_builtin
 from ...scopes import body
-from .lookup import BUILTIN_BINDING, lookup
 
 # Stands for a value that can't be worked out from the file, the way astroid's Uninferable does.
 UNKNOWN = object()
@@ -38,13 +41,14 @@ def binding_of(scopes, node):
     return bindings[0] if len(bindings) == 1 else None
 
 
-def qualified_name(scopes, node, depth=0):
+def first_qualified_name(scopes, node, depth=0):
     """The dotted name an imported name or attribute chain stands for, such as 'sys.exit', or None.
 
-    Like astroid's first inferred value, this follows the first binding the name can refer to.
+    names.qualified_name needs every binding of the name to agree. This follows only the first binding the name
+    can refer to, like astroid's first inferred value, and follows `name = other` assignments.
     """
     if isinstance(node, ast.Attribute):
-        owner = qualified_name(scopes, node.value, depth)
+        owner = first_qualified_name(scopes, node.value, depth)
         return f"{owner}.{node.attr}" if owner else None
     if not isinstance(node, ast.Name) or depth > MAX_DEPTH:
         return None
@@ -62,12 +66,8 @@ def qualified_name(scopes, node, depth=0):
                 return f"{binding.module}.{alias.name if alias.name != '*' else node.id}"
     parent = scopes.parent(binding) if isinstance(binding, ast.Name) else None
     if isinstance(parent, ast.Assign) and isinstance(parent.value, (ast.Name, ast.Attribute)):
-        return qualified_name(scopes, parent.value, depth + 1)
+        return first_qualified_name(scopes, parent.value, depth + 1)
     return None
-
-
-def is_builtin_name(scopes, node):
-    return isinstance(node, ast.Name) and binding_of(scopes, node) is BUILTIN_BINDING
 
 
 def infer_constants(scopes, node, depth=0):
@@ -76,12 +76,13 @@ def infer_constants(scopes, node, depth=0):
     An empty list means inference failed, such as for a name that is never bound.
     """
     if depth == 0:
-        cache = scopes.cache.setdefault("constants", {})
-        found = cache.get(node)
-        if found is None:
-            found = cache[node] = _infer_constants(scopes, node, 0)
-        return found
+        return _constants(node, scopes.module)
     return _infer_constants(scopes, node, depth)
+
+
+@per_node
+def _constants(node, module):
+    return _infer_constants(module.scopes, node, 0)
 
 
 def _infer_constants(scopes, node, depth):
@@ -93,7 +94,7 @@ def _infer_constants(scopes, node, depth):
     if kind is ast.Name:
         return _infer_name(scopes, node, depth)
     if kind is ast.Attribute:
-        return [False] if qualified_name(scopes, node) in TYPE_CHECKING_QNAMES else [UNKNOWN]
+        return [False] if first_qualified_name(scopes, node) in TYPE_CHECKING_QNAMES else [UNKNOWN]
     if kind is ast.NamedExpr:
         return infer_constants(scopes, node.value, depth + 1)
     if kind is ast.UnaryOp:
@@ -187,7 +188,6 @@ def _combine(function, *operands):
     return results
 
 
-
 def safe_constant(scopes, node):
     """The value safe_infer gives for a node, if it is a constant: (True, value), else (False, None)."""
     values = infer_constants(scopes, node)
@@ -199,18 +199,18 @@ def safe_constant(scopes, node):
 def is_terminating_call(scopes, call):
     """True for calls such as sys.exit(), exit(), or a call to a function of the file annotated NoReturn."""
     func = call.func
-    if not isinstance(func, (ast.Name, ast.Attribute)) or _in_lambda_body(scopes, call):
+    if not isinstance(func, (ast.Name, ast.Attribute)) or in_lambda_body(call):
         return False
-    if isinstance(func, ast.Name) and func.id in TERMINATING_BUILTINS and is_builtin_name(scopes, func):
+    if isinstance(func, ast.Name) and func.id in TERMINATING_BUILTINS and refers_to_builtin(func, scopes.module):
         return True
-    if qualified_name(scopes, func) in TERMINATING_QNAMES:
+    if first_qualified_name(scopes, func) in TERMINATING_QNAMES:
         return True
     function = called_function(scopes, call)
     if function is None or (isinstance(function, ast.AsyncFunctionDef) and not isinstance(call.parent, ast.Await)):
         return isinstance(func, ast.Attribute) and func.attr == "fail" and _in_test_case(scopes, func)
     returns = function.returns
     return (isinstance(returns, (ast.Name, ast.Attribute)) and not is_overload_stub(scopes, function)
-            and qualified_name(scopes, returns) in NO_RETURN_QNAMES)
+            and first_qualified_name(scopes, returns) in NO_RETURN_QNAMES)
 
 
 def called_function(scopes, call):
@@ -220,44 +220,22 @@ def called_function(scopes, call):
         binding = binding_of(scopes, func)
         return binding if isinstance(binding, FUNCTIONS) else None
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-        klass = _self_class(scopes, func.value)
+        klass = instance_class(func.value, scopes.module)
         if klass is not None:
             return next((item for item in body(klass) if isinstance(item, FUNCTIONS) and item.name == func.attr),
                         None)
     return None
 
 
-def _self_class(scopes, name):
-    """The class a method's first parameter stands for, if `name` is that parameter."""
-    function = scopes.frame(name)
-    if not isinstance(function, FUNCTIONS) or not isinstance(scopes.parent(function), ast.ClassDef):
-        return None
-    arguments = [*function.args.posonlyargs, *function.args.args]
-    if arguments and arguments[0].arg == name.id:
-        return scopes.parent(function)
-    return None
-
-
 def _in_test_case(scopes, func):
-    klass = _self_class(scopes, func.value) if isinstance(func.value, ast.Name) else None
-    return klass is not None and any(qualified_name(scopes, base) in TEST_CASES for base in klass.bases)
-
-
-def _in_lambda_body(scopes, node):
-    child = node
-    for parent in scopes.ancestors(node):
-        if isinstance(parent, ast.Lambda) and child is parent.body:
-            return True
-        if isinstance(parent, (ast.stmt, ast.ExceptHandler)):
-            return False
-        child = parent
-    return False
+    klass = instance_class(func.value, scopes.module) if isinstance(func.value, ast.Name) else None
+    return klass is not None and any(first_qualified_name(scopes, base) in TEST_CASES for base in klass.bases)
 
 
 def is_overload_stub(scopes, function):
     for decorator in function.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        name = qualified_name(scopes, target)
+        name = first_qualified_name(scopes, target)
         if name in OVERLOADS or (isinstance(target, ast.Name) and target.id == "overload" and name is None
                                  and isinstance(binding_of(scopes, target), FUNCTIONS)):
             return True
@@ -282,7 +260,7 @@ def in_type_checking_block(scopes, node):
             if safe_constant(scopes, test) == (True, False):
                 return True
         elif isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING":
-            if isinstance(test.value, ast.Name) and qualified_name(scopes, test.value) == "typing":
+            if isinstance(test.value, ast.Name) and first_qualified_name(scopes, test.value) == "typing":
                 return True
     return False
 
@@ -293,7 +271,7 @@ def calls_locals_after(scopes, statement, scope):
         return False
     skip = (*FUNCTIONS, ast.ClassDef, ast.Import, ast.ImportFrom)
     for call in scopes.nodes_of_class(scope, ast.Call, skip):
-        if (isinstance(call.func, ast.Name) and call.func.id == "locals" and is_builtin_name(scopes, call.func)
+        if (isinstance(call.func, ast.Name) and call.func.id == "locals" and refers_to_builtin(call.func, scopes.module)
                 and statement.lineno < call.lineno):
             return True
     return False

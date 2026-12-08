@@ -1,7 +1,7 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 # Derived from Pylint's pylint/checkers/utils.py (safe_infer). See NOTICE.
 
-"""Work out what an expression evaluates to, where the file's own syntax decides it."""
+"""What an expression evaluates to, as Pylint's safe_infer finds it, where the file's own syntax decides it."""
 import ast
 import builtins
 import inspect
@@ -9,11 +9,13 @@ import operator
 import re
 from collections import namedtuple
 
-from ..astutils import FUNCTIONS, binding_scope, class_member, decorator_names, name_values, refers_to_builtin
-from .value_calls import infer_call
+from ..astutils import FUNCTIONS
+from ..classes.members import find_method, instance_class
+from ..module import per_file
+from ..names import binding_scope, name_values, refers_to_builtin
+from .calls import infer_call
 
 Inferred = namedtuple("Inferred", "kind value")
-MISSING = object()
 
 LITERALS = {ast.List: "list", ast.Tuple: "tuple", ast.Dict: "dict", ast.Set: "set"}
 BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
@@ -38,10 +40,16 @@ def infer(node, module, depth=0, context=None):
     """
     if context is not None:
         return _infer(node, module, depth, context)
-    found = getattr(node, "_inferred", MISSING)
-    if found is MISSING:
-        found = node._inferred = _infer(node, module, depth, context)
-    return found
+    found = _inferred(module)
+    if node not in found:
+        found[node] = _infer(node, module, depth, context)
+    return found[node]
+
+
+@per_file
+def _inferred(module):
+    """What infer gives each node outside any call's context."""
+    return {}
 
 
 def _infer(node, module, depth, context):
@@ -143,15 +151,8 @@ def _argument_in_context(node, module, context):
 
 def _infer_instance_parameter(node, module):
     """The instance that `self` stands for in a method of a class defined in the file."""
-    scope, _ = binding_scope(node, module)
-    if not isinstance(scope, FUNCTIONS) or not isinstance(scope.parent, ast.ClassDef):
-        return None
-    if {"staticmethod", "classmethod"} & set(decorator_names(scope)):
-        return None
-    parameters = scope.args.posonlyargs + scope.args.args
-    if parameters and parameters[0].arg == node.id:
-        return Inferred("instance", scope.parent)
-    return None
+    cls = instance_class(node, module)
+    return Inferred("instance", cls) if cls is not None else None
 
 
 def _infer_method(node, module, depth, context):
@@ -159,7 +160,7 @@ def _infer_method(node, module, depth, context):
     receiver = infer(node.value, module, depth, context)
     if not receiver or receiver.kind != "instance" or not isinstance(receiver.value, ast.ClassDef):
         return None
-    definition = class_member(receiver.value, node.attr, module)
+    definition = find_method(receiver.value, node.attr, module)
     if definition is None or definition.decorator_list:
         return None
     return Inferred("function", definition)

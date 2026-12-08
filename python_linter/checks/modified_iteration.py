@@ -4,7 +4,8 @@
 """Lists and dicts that are changed inside a `for` loop over them."""
 import ast
 
-from ..astutils import attribute_values, name_values
+from ..classes.attributes import attribute_values
+from ..names import name_values
 from ..registry import on
 
 LIST_MODIFIERS = frozenset({"append", "remove"})

@@ -4,8 +4,8 @@
 """Pylint's filters for definitions that may not have run, such as those under an `if` or in a `try`."""
 import ast
 
-from ...astutils import FUNCTIONS
-from ...bindings import wildcard_names
+from ...astutils import FUNCTIONS, holds
+from ...module import per_node
 from .inference import UNKNOWN, infer_constants, is_terminating_call
 
 LOOPS = (ast.For, ast.AsyncFor, ast.While)
@@ -76,12 +76,12 @@ def is_assign_name(node):
 def node_guarded_by_same_test(scopes, node, other_if):
     """True if an `if` around the node has the same test as `other_if`, as text or as constant values."""
     other_test = other_if.test.target if isinstance(other_if.test, ast.NamedExpr) else other_if.test
-    other_text = _text(scopes, other_test)
+    other_text = _source(other_test, scopes.module)
     other_values = None
     for ancestor in scopes.ancestors(node):
         if not isinstance(ancestor, (ast.If, ast.IfExp)):
             continue
-        if _text(scopes, ancestor.test) == other_text:
+        if _source(ancestor.test, scopes.module) == other_text:
             return True
         if isinstance(ancestor.test, ast.Name):
             continue
@@ -95,12 +95,9 @@ def node_guarded_by_same_test(scopes, node, other_if):
     return False
 
 
-def _text(scopes, node):
-    cache = scopes.cache.setdefault("source", {})
-    text = cache.get(node)
-    if text is None:
-        text = cache[node] = ast.unparse(node)
-    return text
+@per_node
+def _source(node, module):
+    return ast.unparse(node)
 
 
 def inferred_to_define_name_raise_or_return(consumer, name, node):
@@ -165,9 +162,7 @@ def defines_name_raises_or_returns(scopes, name, node):
         return any(walrus.target.id == name for walrus in scopes.nodes_of_class(node, ast.NamedExpr))
     if isinstance(node, (ast.Import, ast.ImportFrom)):
         return any(alias.asname == name or alias.name == name or alias.name.startswith(name + ".")
-                   for alias in node.names) or (
-            isinstance(node, ast.ImportFrom) and not node.level and any(alias.name == "*" for alias in node.names)
-            and name in wildcard_names(node.module))
+                   for alias in node.names)
     if isinstance(node, WITHS):
         return any(isinstance(item.optional_vars, ast.Name) and item.optional_vars.id == name for item in node.items)
     if isinstance(node, (*FUNCTIONS, ast.ClassDef)):
@@ -224,9 +219,9 @@ def uncertain_nodes_in_except_blocks(scopes, found_nodes, node, node_statement):
             continue
         if try_returns or else_returns or else_exits:
             around = isinstance(statement_parent, ast.Try) and scopes.parent_of(scopes.parent(try_node), node_statement)
-            if around and in_list(node_statement, statement_parent.finalbody):
+            if around and holds(statement_parent.finalbody, node_statement):
                 uncertain.append(other)
-            elif around and in_list(node_statement, statement_parent.orelse):
+            elif around and holds(statement_parent.orelse, node_statement):
                 uncertain.append(other)
             elif all(defines_name_raises_or_returns_recursive(scopes, node.id, h) for h in try_node.handlers):
                 continue
@@ -234,10 +229,6 @@ def uncertain_nodes_in_except_blocks(scopes, found_nodes, node, node_statement):
             continue
         uncertain.append(other)
     return uncertain
-
-
-def in_list(node, nodes):
-    return any(item is node for item in nodes)
 
 
 def _loop_finishes_via_except(scopes, node, try_node):
@@ -295,9 +286,9 @@ def uncertain_nodes_in_try_blocks_when_evaluating_except_blocks(scopes, found_no
         if other_statement is handler:
             continue
         try_node, child = _first_try_and_child(scopes, other_statement)
-        if try_node is None or not in_list(child, try_node.body):
+        if try_node is None or not holds(try_node.body, child):
             continue
-        if not any(in_list(handler, try_node.handlers) or any(ancestor is other_handler
+        if not any(holds(try_node.handlers, handler) or any(ancestor is other_handler
                                                               for ancestor in scopes.ancestors(handler))
                    for other_handler in try_node.handlers):
             continue
@@ -310,12 +301,12 @@ def uncertain_nodes_in_try_blocks_when_evaluating_finally_blocks(scopes, found_n
     if not scopes.contains(ast.Try):
         return []
     closest_try, child = _first_try_and_child(scopes, node_statement)
-    if closest_try is None or not in_list(child, closest_try.finalbody):
+    if closest_try is None or not holds(closest_try.finalbody, child):
         return []
     uncertain = []
     for other in found_nodes:
         other_try, other_child = _first_try_and_child(scopes, scopes.statement(other))
-        if other_try is None or not in_list(other_child, other_try.body):
+        if other_try is None or not holds(other_try.body, other_child):
             continue
         if other_try is not closest_try and not any(
                 statement is closest_try or scopes.parent_of(statement, closest_try)

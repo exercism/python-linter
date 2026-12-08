@@ -5,10 +5,12 @@
 import ast
 import builtins
 
-from ..astutils import FUNCTIONS, dotted_name, is_builtin
-from ..local_values import class_member, instance_type, lineage, resolve
+from ..astutils import FUNCTIONS, dotted_name, raises_not_implemented
+from ..classes.bases import lineage
+from ..classes.members import member_bindings
+from ..names import refers_to_builtin, resolve
 from ..registry import on
-from .calls import raises_not_implemented
+from ..values.instances import instance_type
 
 SEQUENCE_TYPES = frozenset({str, list, tuple, bytearray, range, bytes, memoryview})
 ITEM_METHODS = {ast.Load: "__getitem__", ast.Store: "__setitem__", ast.Del: "__delitem__"}
@@ -40,24 +42,24 @@ def is_sequence(expr, method, module):
     """True if the item method used by the subscript comes from a builtin sequence type."""
     kind = instance_type(expr, module)
     if isinstance(kind, ast.ClassDef):
-        kind = class_member(kind, method, module)
+        kind = member_bindings(kind, method, module)
     return isinstance(kind, type) and kind in SEQUENCE_TYPES and method in vars(kind)
 
 
 def not_an_index(expr, module):
-    if isinstance(expr, ast.Name) and is_builtin(expr, module):
+    if isinstance(expr, ast.Name) and refers_to_builtin(expr, module):
         return True
     if isinstance(resolve(expr, module), NOT_AN_INDEX):
         return True
     kind = instance_type(expr, module)
     if isinstance(kind, ast.ClassDef):
-        return class_member(kind, "__index__", module) == []
+        return member_bindings(kind, "__index__", module) == []
     return isinstance(kind, type) and not (issubclass(kind, slice) or hasattr(kind, "__index__"))
 
 
 def subscriptable(expr, node, module):
     """False only if the value surely has no __getitem__, judging from this file."""
-    if isinstance(expr, ast.Name) and is_builtin(expr, module):
+    if isinstance(expr, ast.Name) and refers_to_builtin(expr, module):
         return builtin_subscriptable(getattr(builtins, expr.id))
     value = resolve(expr, module)
     if isinstance(value, (*FUNCTIONS, ast.Lambda)):
@@ -70,9 +72,9 @@ def subscriptable(expr, node, module):
     if isinstance(kind, type):
         return hasattr(kind, "__getitem__")
     if isinstance(kind, ast.ClassDef):
-        if any(class_member(kind, name, module) != [] for name in DYNAMIC_GETATTR):
+        if any(member_bindings(kind, name, module) != [] for name in DYNAMIC_GETATTR):
             return True
-        return class_member(kind, "__getitem__", module) != []
+        return member_bindings(kind, "__getitem__", module) != []
     return True
 
 
@@ -86,7 +88,7 @@ def class_subscriptable(cls, node, module):
     """True if the class itself can be subscripted, as in `list[int]`, or might be."""
     if cls.decorator_list or cls.keywords or cls.type_params or lineage(cls, module) is None:
         return True
-    if class_member(cls, "__class_getitem__", module) != []:
+    if member_bindings(cls, "__class_getitem__", module) != []:
         return True
     return postponed_annotations(module) and in_annotation(node)
 

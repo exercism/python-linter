@@ -3,9 +3,9 @@
 
 """Names that hide a module-level name or a builtin."""
 import ast
-from collections import defaultdict, namedtuple
+from collections import namedtuple
 
-from ..astutils import BUILTIN_NAMES, FUNCTIONS, all_arguments, ancestors, enclosing, frame_of, scope_of
+from ..astutils import BUILTIN_NAMES, FUNCTIONS, all_arguments, ancestors, frame_of, scope_of
 from ..config import DUMMY_VARIABLES, IGNORED_ARGUMENT_NAMES, REDEFINING_BUILTINS_MODULES
 from ..registry import on
 
@@ -16,8 +16,6 @@ BUILTINS = BUILTIN_NAMES | {"__builtins__"}
 MODULE_SPECIAL_ATTRIBUTES = frozenset({
     "__path__", "__name__", "__doc__", "__file__", "__dict__", "__package__", "__spec__", "__loader__", "__cached__",
 })
-FRAMES = (ast.Module, ast.ClassDef, ast.Lambda, *FUNCTIONS)
-TYPE_PARAMETERS = (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple)
 
 # One way a scope binds a name, as astroid records it in the scope's `locals`.
 # `kind` is "name" (an assignment, deletion, match capture or type parameter), "argument", "varargs"
@@ -26,6 +24,8 @@ TYPE_PARAMETERS = (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple)
 # `line` is where Pylint reports a finding about the binding, and `from_line` is astroid's fromlineno,
 # which Pylint quotes as the line of an outer definition.
 Binding = namedtuple("Binding", "kind node line from_line")
+BINDING_KINDS = {ast.arg: "argument", ast.Import: "import", ast.ImportFrom: "import-from", ast.FunctionDef: "function",
+                 ast.AsyncFunctionDef: "function", ast.ClassDef: "class"}
 
 
 @on(ast.Module)
@@ -208,90 +208,27 @@ def _reassigned_after(statement, name, scope):
 
 def scope_bindings(module):
     """Map each scope node to its bindings, {name: [Binding, ...]}, in the order astroid records them."""
-    scopes = defaultdict(lambda: defaultdict(list))
-    declared_global = _declared_globals(module)
-    root = module.tree
-
-    def bind(scope, name, kind, node, line=None, from_line=None, redirect=True):
-        if redirect:
-            function = enclosing(node, *FUNCTIONS)
-            if function is not None and name in declared_global.get(function, ()):
-                scope = root
-        line = node.lineno if line is None else line
-        scopes[scope][name].append(Binding(kind, node, line, line if from_line is None else from_line))
-
-    for node in module.of_type(ast.Name):
-        if not isinstance(node.ctx, ast.Load):
-            parent = node.parent
-            if isinstance(parent, ast.NamedExpr) and parent.target is node:
-                bind(_walrus_frame(parent), node.id, "name", node)
-            else:
-                bind(scope_of(node), node.id, "name", node)
-    for node in module.of_type(ast.arguments):
-        function = node.parent
-        for argument in [*node.posonlyargs, *node.args, *node.kwonlyargs]:
-            bind(function, argument.arg, "argument", argument, redirect=False)
-        for argument in (node.vararg, node.kwarg):
-            if argument is not None:
-                line = min(item.lineno for item in all_arguments(function))
-                bind(function, argument.arg, "varargs", argument, line=line, redirect=False)
-    for node in module.of_type(ast.ExceptHandler):
-        if node.name:
-            bind(scope_of(node), node.name, "handler", node)
-    for node in module.of_type(ast.MatchAs, ast.MatchStar):
-        if node.name:
-            bind(scope_of(node), node.name, "name", node)
-    for node in module.of_type(ast.MatchMapping):
-        if node.rest:
-            bind(scope_of(node), node.rest, "name", node)
-    for node in module.of_type(*TYPE_PARAMETERS):
-        bind(scope_of(node), node.name, "name", node)
-    for node in module.of_type(ast.Import):
-        for alias in node.names:
-            bind(scope_of(node), (alias.asname or alias.name).split(".")[0], "import", node)
-    for node in module.of_type(ast.ImportFrom):
-        for alias in node.names:
-            if alias.name != "*":
-                bind(scope_of(node), alias.asname or alias.name, "import-from", node)
-    for node in module.of_type(*FUNCTIONS):
-        bind(scope_of(node), node.name, "function", node, from_line=_function_from_line(node), redirect=False)
-    for node in module.of_type(ast.ClassDef):
-        bind(scope_of(node), node.name, "class", node, redirect=False)
-
-    for names in scopes.values():
-        for bindings in names.values():
-            bindings.sort(key=_visit_order)
-    return scopes
+    scopes = module.scopes
+    found = {}
+    for scope, names in scopes.all_scopes():
+        found[scope] = {}
+        for name, nodes in names.items():
+            bindings = [_binding(scopes, node) for node in nodes if not isinstance(node, ast.Constant)]
+            if bindings:
+                found[scope][name] = bindings
+    return found
 
 
-def _visit_order(binding):
-    """astroid adds `from` imports last and then sorts the list by line, so they come after a binding on their line."""
-    return binding.from_line, binding.kind == "import-from", binding.node.col_offset
-
-
-def _declared_globals(module):
-    """The names each function declares global. astroid applies a class body's `global` to the enclosing function."""
-    declared = defaultdict(set)
-    for statement in module.of_type(ast.Global):
-        function = enclosing(statement, *FUNCTIONS)
-        if function is not None:
-            declared[function].update(statement.names)
-    return declared
-
-
-def _walrus_frame(named):
-    """astroid binds `(name := value)` in the enclosing module, class, function or lambda.
-
-    In a default value or keyword argument it skips one more level, so `def f(a=(b := 1))` binds b outside f.
-    """
-    parent = named.parent
-    start = parent.parent if isinstance(parent, (ast.arguments, ast.keyword, ast.comprehension)) else named
-    return enclosing(start, *FRAMES)
-
-
-def _function_from_line(function):
-    """astroid's fromlineno for a function: the first decorator's line plus the lines the decorators span."""
-    if not function.decorator_list:
-        return function.lineno
-    first = function.decorator_list[0].lineno
-    return first + sum(decorator.end_lineno - decorator.lineno + 1 for decorator in function.decorator_list)
+def _binding(scopes, node):
+    """A Binding for one of the scopes model's binding nodes."""
+    owner = node.parent if isinstance(node, ast.Name) and scopes.name_node(node.parent) is node else None
+    if isinstance(owner, ast.ExceptHandler):
+        return Binding("handler", owner, owner.lineno, owner.lineno)
+    if owner is not None:
+        return Binding("name", owner, owner.lineno, owner.lineno)
+    if isinstance(node, ast.arguments):
+        line = min(argument.lineno for argument in all_arguments(node.parent))
+        argument = node.vararg or node.kwarg
+        return Binding("varargs", argument, line, line)
+    kind = BINDING_KINDS.get(type(node), "name")
+    return Binding(kind, node, node.lineno, scopes.fromlineno(node))

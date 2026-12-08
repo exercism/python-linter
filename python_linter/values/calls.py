@@ -1,12 +1,15 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# Derived from Pylint's pylint/checkers/utils.py (safe_infer) and astroid's model of builtins. See NOTICE.
+# Derived from Pylint's pylint/checkers/utils.py (safe_infer), and adapted from astroid's model of builtins
+# (LGPL-2.1-or-later, https://github.com/pylint-dev/astroid). See NOTICE.
 
 """Work out what a call returns, where the file's own syntax decides it."""
 import ast
 
-from ..astutils import FUNCTIONS, class_member, decorator_names, docstring_node, walk_scope
-from . import values
-from .name_bindings import qualified_name
+from ..astutils import FUNCTIONS, decorator_names, docstring_node, walk_scope
+from ..classes.members import find_method
+from ..module import per_node
+from ..names import qualified_name
+from . import inference
 
 # Astroid's own model of str gives these methods a str or an int result.
 STR_METHODS = frozenset({"join", "replace", "format", "capitalize", "title", "lower", "upper", "swapcase",
@@ -20,20 +23,20 @@ def infer_call(node, module, depth, context):
     """What a call returns: an instance of a class, a function's result, or a builtin's or str method's result."""
     function = node.func
     if qualified_name(function, module) in CLASS_FACTORIES:
-        return values.Inferred("class", node)
+        return inference.Inferred("class", node)
     if isinstance(function, ast.Attribute):
         return _infer_method_call(node, module, depth, context)
-    callee = values.infer(function, module, depth, context)
+    callee = inference.infer(function, module, depth, context)
     if not callee:
         return None
     if callee.kind == "class" and isinstance(callee.value, ast.ClassDef):
-        return values.Inferred("instance", callee.value)
+        return inference.Inferred("instance", callee.value)
     if callee.kind == "function" and isinstance(callee.value, FUNCTIONS):
         return _infer_function_result(callee.value, node, module, depth, context)
     if any(callee.value is builtin for builtin in CONVERSIONS):
         return _infer_builtin_conversion(callee.value, node, module, depth, context)
     if callee.kind == "class" and isinstance(callee.value, type) and callee.value is not type:
-        return values.Inferred("instance", callee.value)
+        return inference.Inferred("instance", callee.value)
     return None
 
 
@@ -44,31 +47,28 @@ def _infer_function_result(function, call, module, depth, context, bound_receive
     """
     if isinstance(function, ast.AsyncFunctionDef) or function.decorator_list or id(function) in (context or {}):
         return None
-    returns = _return_values(function)
+    returns = _return_values(function, module)
     if returns is None:
         return None
     if not returns:
-        return None if _is_placeholder(function) else values.Inferred("const", None)
+        return None if _is_placeholder(function) else inference.Inferred("const", None)
     arguments = _bind_arguments(function, call, bound_receiver)
     if arguments is None:
         return None
     inner = {**(context or {}), id(function): arguments}
-    return values.same_type([values.infer(value, module, depth, inner) if value is not None
-                             else values.Inferred("const", None) for value in returns])
+    return inference.same_type([inference.infer(value, module, depth, inner) if value is not None
+                             else inference.Inferred("const", None) for value in returns])
 
 
-def _return_values(function):
+@per_node
+def _return_values(function, module):
     """The value of each `return` in the function (None for a bare `return`), or None for a generator."""
-    found = getattr(function, "_return_values", values.MISSING)
-    if found is values.MISSING:
-        found = []
-        for node in walk_scope(function):
-            if isinstance(node, (ast.Yield, ast.YieldFrom)):
-                found = None
-                break
-            if isinstance(node, ast.Return):
-                found.append(node.value)
-        function._return_values = found
+    found = []
+    for node in walk_scope(function):
+        if isinstance(node, (ast.Yield, ast.YieldFrom)):
+            return None
+        if isinstance(node, ast.Return):
+            found.append(node.value)
     return found
 
 
@@ -109,43 +109,43 @@ def _infer_builtin_conversion(function, node, module, depth, context):
     if node.keywords or len(node.args) > 1:
         return None
     if not node.args:
-        return values.Inferred("const", function()) if function is not len else None
-    argument = values.infer(node.args[0], module, depth, context)
+        return inference.Inferred("const", function()) if function is not len else None
+    argument = inference.infer(node.args[0], module, depth, context)
     if function is str:
-        text = values.apply_safely(str, argument.value) if argument and argument.kind == "const" else None
-        return text or values.Inferred("const", "")
+        text = inference.apply_safely(str, argument.value) if argument and argument.kind == "const" else None
+        return text or inference.Inferred("const", "")
     if argument is None:
         return None
     if function is len:
         if argument.kind == "const" and isinstance(argument.value, (str, bytes)):
-            return values.Inferred("const", len(argument.value))
-        length = values.literal_length(argument)
-        return values.Inferred("const", length) if length is not None else None
+            return inference.Inferred("const", len(argument.value))
+        length = inference.literal_length(argument)
+        return inference.Inferred("const", length) if length is not None else None
     if function is int:
         if argument.kind == "const" and isinstance(argument.value, (int, str)):
-            return values.apply_safely(int, argument.value) or values.Inferred("const", 0)
-        return values.Inferred("const", 0)
+            return inference.apply_safely(int, argument.value) or inference.Inferred("const", 0)
+        return inference.Inferred("const", 0)
     truth = _truth(argument)
-    return values.Inferred("const", truth) if truth is not None else None
+    return inference.Inferred("const", truth) if truth is not None else None
 
 
 def _truth(inferred):
     if inferred.kind == "const":
         return bool(inferred.value)
-    if values.literal_length(inferred) is not None:
-        return bool(values.literal_length(inferred))
+    if inference.literal_length(inferred) is not None:
+        return bool(inference.literal_length(inferred))
     if inferred.kind in ("class", "function", "lambda", "module"):
         return True
     return None
 
 
 def _infer_method_call(node, module, depth, context):
-    receiver = values.infer(node.func.value, module, depth, context)
+    receiver = inference.infer(node.func.value, module, depth, context)
     if not receiver:
         return None
     method = node.func.attr
     if receiver.kind == "instance" and isinstance(receiver.value, ast.ClassDef):
-        definition = class_member(receiver.value, method, module)
+        definition = find_method(receiver.value, method, module)
         if definition is None or definition.decorator_list:
             return None
         return _infer_function_result(definition, node, module, depth, context, bound_receiver=True)
@@ -153,17 +153,17 @@ def _infer_method_call(node, module, depth, context):
         return None
     if method == "format":
         return _infer_format(receiver.value, node, module, depth, context)
-    return values.Inferred("const", 0 if method in STR_INT_METHODS else "")
+    return inference.Inferred("const", 0 if method in STR_INT_METHODS else "")
 
 
 def _infer_format(template, call, module, depth, context):
     """The result of `"template".format(...)` when every argument is a known constant."""
-    if values.FORMAT_WIDTH.search(template):
+    if inference.FORMAT_WIDTH.search(template):
         return None
-    positional = [values.infer(argument, module, depth, context) for argument in call.args]
-    keywords = {keyword.arg: values.infer(keyword.value, module, depth, context) for keyword in call.keywords}
+    positional = [inference.infer(argument, module, depth, context) for argument in call.args]
+    keywords = {keyword.arg: inference.infer(keyword.value, module, depth, context) for keyword in call.keywords}
     if None in keywords or any(item is None or item.kind != "const" for item in (*positional, *keywords.values())):
         return None
     arguments = {name: value.value for name, value in keywords.items()}
-    return values.apply_safely(lambda *items: template.format(*items, **arguments),
+    return inference.apply_safely(lambda *items: template.format(*items, **arguments),
                                *(item.value for item in positional))

@@ -6,24 +6,15 @@ import ast
 import re
 from collections import defaultdict
 
-from ...config import DUMMY_VARIABLES, IGNORED_ARGUMENT_NAMES
 from ...astutils import COMPREHENSIONS, FUNCTIONS, all_arguments
+from ...classes.members import is_abstract, method_type
+from ...config import CALLBACKS, DUMMY_VARIABLES, IGNORED_ARGUMENT_NAMES
+from ...dunder_methods import SPECIAL_METHODS
 from ...scopes import body
-from .definitions import class_ancestors, function_type, is_abstract, is_method
-from .inference import binding_of, calls_locals_after, in_type_checking_block, is_overload_stub, qualified_name
+from .definitions import class_ancestors, is_method
+from .inference import binding_of, calls_locals_after, first_qualified_name, in_type_checking_block, is_overload_stub
 
 SPECIAL_OBJ = re.compile("^_{2}[a-z]+_{2}$")
-# The special methods Pylint knows, written without their underscores.
-PYMETHODS = frozenset(f"__{name}__" for name in """
-    new init call init_subclass del repr str bytes hash bool dir len length_hint iter reversed neg pos abs
-    invert complex int float index trunc floor ceil enter aenter getnewargs_ex getnewargs getstate reduce
-    copy unicode nonzero await aiter anext fspath subclasses format lt le eq ne gt ge getattr getattribute
-    delattr delete instancecheck subclasscheck getitem missing delitem contains add sub mul truediv floordiv
-    rfloordiv mod divmod lshift rshift and xor or radd rsub rmul rtruediv rmod rdivmod rpow rlshift rrshift
-    rand rxor ror iadd isub imul itruediv ifloordiv imod ilshift irshift iand ixor ior ipow setstate
-    reduce_ex deepcopy cmp matmul rmatmul imatmul div setattr get set setitem set_name exit aexit round pow
-""".split())
-CALLBACKS = ("cb_", "_cb")
 PROTOCOLS = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 SINGLEDISPATCH = frozenset({"functools.singledispatch", "singledispatch.singledispatch"})
 DATACLASS_DECORATORS = frozenset({"dataclasses.dataclass"})
@@ -35,7 +26,7 @@ def leave_function(checker, node, not_consumed):
     statements = body(node)
     if len(statements) == 1 and isinstance(statements[0], ast.Raise):
         return
-    if is_method(scopes, node) and is_abstract(scopes, node):
+    if is_method(scopes, node) and is_abstract(node, _decorator_names(scopes, node)):
         return
     global_names = _declared_names(scopes, node, ast.Global)
     nonlocal_names = _declared_names(scopes, node, ast.Nonlocal)
@@ -119,7 +110,7 @@ def _generates_init(scopes, klass):
     """True for a dataclass, which gets an `__init__` from astroid's dataclass support."""
     for decorator in klass.decorator_list:
         call = decorator if isinstance(decorator, ast.Call) else None
-        if qualified_name(scopes, call.func if call else decorator) in DATACLASS_DECORATORS:
+        if first_qualified_name(scopes, call.func if call else decorator) in DATACLASS_DECORATORS:
             return not (call and any(k.arg == "init" and isinstance(k.value, ast.Constant) and k.value.value is False
                                      for k in call.keywords))
     return False
@@ -129,12 +120,12 @@ def _check_unused_argument(checker, name, node, stmt, argnames, nonlocal_names):
     scopes = checker.scopes
     klass = scopes.frame(scopes.parent(node))
     if is_method(scopes, node):
-        if function_type(scopes, node) != "staticmethod" and name == argnames[0]:
+        if method_type(node, scopes.module) != "staticmethod" and name == argnames[0]:
             return
         overridden = _overridden_method(checker, klass, node.name)
         if overridden is not None and name in [a.arg for a in all_arguments(overridden)]:
             return
-        if node.name in PYMETHODS and node.name not in ("__init__", "__new__"):
+        if node.name in SPECIAL_METHODS and node.name not in ("__init__", "__new__"):
             return
     if any(node.name.startswith(callback) or node.name.endswith(callback) for callback in CALLBACKS):
         return
@@ -163,13 +154,13 @@ def _registered_in_singledispatch(scopes, node):
             continue
         function = binding_of(scopes, func.value)
         if isinstance(function, FUNCTIONS):
-            return any(qualified_name(scopes, d.func if isinstance(d, ast.Call) else d) in SINGLEDISPATCH
+            return any(first_qualified_name(scopes, d.func if isinstance(d, ast.Call) else d) in SINGLEDISPATCH
                        for d in function.decorator_list)
     return False
 
 
 def _is_protocol(scopes, klass):
-    return any(qualified_name(scopes, base.value if isinstance(base, ast.Subscript) else base) in PROTOCOLS
+    return any(first_qualified_name(scopes, base.value if isinstance(base, ast.Subscript) else base) in PROTOCOLS
                for base in klass.bases)
 
 
@@ -308,3 +299,7 @@ def _deleted_after(checker, node, name):
     scopes = checker.scopes
     return any(isinstance(target, ast.Name) and target.id == name and target.lineno > node.lineno
                for delete in scopes.nodes_of_class(scopes.scope(node), ast.Delete) for target in delete.targets)
+
+
+def _decorator_names(scopes, function):
+    return [first_qualified_name(scopes, decorator) for decorator in function.decorator_list]

@@ -4,8 +4,8 @@
 """`if key in d: x = d[key]` blocks, which `dict.get` could replace."""
 import ast
 
+from ..names import scope_bindings
 from ..registry import on
-from .flow_inference import lookup
 
 
 @on(ast.If)
@@ -39,7 +39,7 @@ def is_dict(node, module):
     """True for a dictionary display, or a name that every binding in its scope gives a dictionary display."""
     if isinstance(node, ast.Dict):
         return True
-    found = lookup(node, module) if isinstance(node, ast.Name) else None
+    found = scope_bindings(node.id, node, module) if isinstance(node, ast.Name) else None
     return bool(found) and all(
         isinstance(binding, ast.Name) and isinstance(binding.parent, ast.Assign)
         and isinstance(binding.parent.value, ast.Dict) and binding in binding.parent.targets

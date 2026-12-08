@@ -4,14 +4,13 @@
 """Use of a protected member from outside its class."""
 import ast
 
-from ..astutils import FUNCTIONS, statement_of
+from ..astutils import FUNCTIONS, frame_of, statement_of
+from ..classes.attributes import instance_attributes
+from ..classes.bases import ancestors
+from ..classes.members import class_names, first_parameter, method_type, owner_class
 from ..config import EXCLUDE_PROTECTED
+from ..dunder_methods import SPECIAL_METHODS
 from ..registry import on
-from .class_info import ancestors
-from .class_members import class_names, first_parameter, instance_attributes, method_type, owner_class
-from .special_methods import SPECIAL_METHODS
-
-FRAMES = (ast.Module, ast.ClassDef, *FUNCTIONS, ast.Lambda)
 
 
 @on(ast.Attribute)
@@ -32,12 +31,12 @@ def _is_protected(name):
 
 def _is_client_access(node, module):
     """True unless the access comes from the class itself, one of its bases, or a case Pylint allows."""
-    frame = _frame(node)
+    frame = frame_of(node, lambdas=True)
     klass = frame
     while not isinstance(klass, ast.ClassDef):
         if isinstance(klass, ast.Module):
             return True
-        klass = _frame(klass)
+        klass = frame_of(klass, lambdas=True)
     expression = node.value
     if isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name) and expression.func.id == "super":
         return False
@@ -63,7 +62,7 @@ def _outside_name(parts, klass):
     for callee in reversed(parts):
         if klass is None or callee != klass.name:
             return callee
-        klass = _frame(klass)
+        klass = frame_of(klass, lambdas=True)
         klass = klass if isinstance(klass, ast.ClassDef) else None
     return None
 
@@ -120,8 +119,7 @@ def _is_own_instance_in_classmethod(node, frame, klass, module):
                                             and frame.name != "__class_getitem__"):
         return False
     owners = [klass, *(base for base in ancestors(klass, module) if isinstance(base, ast.ClassDef))]
-    if isinstance(node.ctx, ast.Load) and not any(
-            node.attr in class_names(owner) or node.attr in instance_attributes(owner, module) for owner in owners):
+    if isinstance(node.ctx, ast.Load) and not _is_member(node.attr, owners, module):
         return False
     expression = node.value
     if isinstance(expression, ast.Name):
@@ -135,8 +133,5 @@ def _is_own_instance_in_classmethod(node, frame, klass, module):
             and expression.func.id in (first_parameter(frame), klass.name))
 
 
-def _frame(node):
-    node = node.parent
-    while not isinstance(node, FRAMES):
-        node = node.parent
-    return node
+def _is_member(name, owners, module):
+    return any(name in class_names(owner, module) or name in instance_attributes(owner, module) for owner in owners)

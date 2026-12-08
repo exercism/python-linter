@@ -5,13 +5,9 @@
 import ast
 from collections import Counter
 
-from ..astutils import ancestors, frame_of, scope_of
+from ..astutils import frame_of, scope_of
+from ..lookup import are_exclusive
 from ..registry import on
-
-TRY_FIELDS = ("body", "handlers", "orelse", "finalbody")
-IF_FIELDS = ("test", "body", "orelse")
-# A statement in a try body and one in its except handler can't both run, so they don't clash.
-EXCLUSIVE_TRY_FIELDS = ({"body", "handlers"}, {"orelse", "handlers"})
 
 
 @on(ast.Import)
@@ -112,42 +108,6 @@ def clash(first, fullname, name, level, alias):
             return "reimported"
         if not imported.asname and imported.name == alias:
             return "shadowed-import"
-    return None
-
-
-def are_exclusive(first, second):
-    """True if the two statements are in branches of an `if` or `try` that can't both run."""
-    first_children = {}
-    previous = first
-    for ancestor in ancestors(first):
-        first_children[id(ancestor)] = previous
-        previous = ancestor
-    previous = second
-    for ancestor in ancestors(second):
-        first_child = first_children.get(id(ancestor))
-        if first_child is not None:
-            return exclusive_branches(ancestor, first_child, previous)
-        previous = ancestor
-    return False
-
-
-def exclusive_branches(parent, first_child, second_child):
-    if isinstance(parent, ast.If):
-        first_field, second_field = field_of(parent, first_child, IF_FIELDS), field_of(parent, second_child, IF_FIELDS)
-        return "test" not in (first_field, second_field) and first_field != second_field
-    if isinstance(parent, ast.Try):
-        fields = {field_of(parent, first_child, TRY_FIELDS), field_of(parent, second_child, TRY_FIELDS)}
-        if fields == {"handlers"}:
-            return first_child is not second_child
-        return fields in EXCLUSIVE_TRY_FIELDS
-    return False
-
-
-def field_of(parent, child, fields):
-    for field in fields:
-        value = getattr(parent, field)
-        if value is child or (isinstance(value, list) and any(item is child for item in value)):
-            return field
     return None
 
 

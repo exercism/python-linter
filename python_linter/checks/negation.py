@@ -4,10 +4,11 @@
 """Negations that cancel out or that a reversed comparison operator can replace."""
 import ast
 
-from ..astutils import FUNCTIONS, enclosing, name_values
+from ..astutils import FUNCTIONS, enclosing
+from ..classes.inferred import inferred_ancestors
+from ..names import name_values
 from ..registry import on
-from .classes import ancestors
-from .values import infer
+from ..values.inference import infer
 
 REVERSED = {ast.Lt: ">=", ast.LtE: ">", ast.Eq: "!=", ast.In: "not in", ast.Is: "is not",
             ast.GtE: "<", ast.Gt: "<=", ast.NotEq: "==", ast.NotIn: "in", ast.IsNot: "is"}
@@ -50,4 +51,4 @@ def has_ordered_type(node, module):
     if isinstance(inferred.value, type):
         return not issubclass(inferred.value, UNORDERED)
     return not any(isinstance(ancestor, type) and issubclass(ancestor, UNORDERED)
-                   for ancestor in ancestors(inferred.value, module)[0])
+                   for ancestor in inferred_ancestors(inferred.value, module)[0])

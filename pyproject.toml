@@ -6,8 +6,8 @@ license = "GPL-2.0-or-later"
 license-files = ["LICENSE", "NOTICE", "PYLINT_CONTRIBUTORS.txt"]
 requires-python = ">=3.11"
 
-[tool.setuptools]
-packages = ["python_linter", "python_linter.checks"]
+[tool.setuptools.packages.find]
+include = ["python_linter*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

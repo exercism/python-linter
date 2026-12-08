@@ -5,12 +5,14 @@
 import ast
 from collections import Counter
 
-from ..astutils import FUNCTIONS, LOOPS, block_of, docstring_node, enclosing
+from ..astutils import (
+    FUNCTIONS, LOOPS, block_of, docstring_node, enclosing, exception_handlers, in_lambda_body, try_wrapper,
+)
+from ..classes.bases import class_ancestors, class_named
+from ..classes.members import last_method
 from ..config import NEVER_RETURNING_FUNCTIONS
+from ..names import meaning, meanings, single_binding
 from ..registry import on
-from .flow_inference import (
-    class_ancestors, exception_handlers, local_class, method_of, qualified_name, qualified_names, single_binding,
-    try_wrapper)
 
 # astroid reads these from typeshed, where they are annotated as never returning.
 NEVER_RETURNING_LIBRARY_FUNCTIONS = frozenset({"typing.assert_never", "typing_extensions.assert_never"})
@@ -140,13 +142,13 @@ def raise_ended(node, module):
 def raised_type_name(exception, module):
     """The class name of what a raise raises, as astroid's `pytype` gives it. A class itself is a 'type'."""
     if isinstance(exception, ast.Call):
-        resolved = qualified_name(exception.func, module)
+        resolved = meaning(exception.func, module)
         if isinstance(resolved, ast.ClassDef):
             return resolved.name
         if isinstance(resolved, str):
             return resolved.rsplit(".", 1)[-1]
         return None
-    resolved = qualified_name(exception, module)
+    resolved = meaning(exception, module)
     if isinstance(resolved, ast.ClassDef) or (isinstance(resolved, str) and resolved.startswith("builtins.")):
         return "type"
     return None
@@ -161,25 +163,6 @@ def is_truthy(test):
     if isinstance(test, ast.Dict):
         return bool(test.keys)
     return isinstance(test, TRUTHY_DEFINITIONS)
-
-
-def loop_exits_early(loop):
-    stack = [*loop.body, *loop.orelse]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, ast.Break) and break_loop(node) is loop:
-            return True
-        if not isinstance(node, (*FUNCTIONS, ast.ClassDef)):
-            stack.extend(ast.iter_child_nodes(node))
-    return False
-
-
-def break_loop(node):
-    """The loop that a break leaves. A break in a loop's `else` leaves the loop around it."""
-    parent = node.parent
-    while parent is not None and (not isinstance(parent, LOOPS) or node in parent.orelse):
-        node, parent = parent, parent.parent
-    return parent
 
 
 def never_returns(call, module):
@@ -200,27 +183,18 @@ def resolve_callable(function, module):
     if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name):
         class_node = instance_class(function.value, module)
         if class_node is not None:
-            method = method_of(class_node, function.attr)
+            method = last_method(class_node, function.attr)
             if method is not None:
                 return [method]
             if function.attr == "fail" and class_ancestors(class_node, module) & TEST_CASES:
                 return ["unittest.case.TestCase.fail"]
             return []
-    return qualified_names(function, module)
-
-
-def in_lambda_body(node):
-    """True if the node runs only when a lambda around it is called."""
-    while not isinstance(node.parent, ast.stmt):
-        if isinstance(node.parent, ast.Lambda) and node is node.parent.body:
-            return True
-        node = node.parent
-    return False
+    return meanings(function, module)
 
 
 def instance_class(name, module):
     """The class of `self` in one of its methods, or the class a name refers to, if it is in the file."""
-    binding = single_binding(name, module)
+    binding = single_binding(name.id, name, module, last_definition_wins=True)
     if isinstance(binding, ast.arg):
         method = binding.parent.parent
         arguments = [*method.args.posonlyargs, *method.args.args]
@@ -228,7 +202,7 @@ def instance_class(name, module):
                 and arguments[0] is binding and not method.decorator_list):
             return method.parent
         return None
-    return local_class(name, module)
+    return class_named(name, module)
 
 
 def annotated_never(function):
@@ -238,3 +212,26 @@ def annotated_never(function):
     if isinstance(annotation, ast.Attribute):
         return annotation.attr in NEVER_ANNOTATIONS
     return False
+
+
+def loop_exits_early(loop):
+    """True if a `break` can end this loop, as Pylint's return checks decide.
+
+    A `break` in the loop's own `else` ends an outer loop, so it doesn't count here.
+    """
+    stack = [*loop.body, *loop.orelse]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Break) and break_loop(node) is loop:
+            return True
+        if not isinstance(node, (*FUNCTIONS, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def break_loop(node):
+    """The loop that a break leaves. A break in a loop's `else` leaves the loop around it."""
+    parent = node.parent
+    while parent is not None and (not isinstance(parent, LOOPS) or node in parent.orelse):
+        node, parent = parent, parent.parent
+    return parent

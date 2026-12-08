@@ -6,9 +6,9 @@ import ast
 import re
 
 from ..astutils import FUNCTIONS, decorator_names, docstring_node, frame_of
+from ..classes.inferred import overrides_method
 from ..config import DOCSTRING_MIN_LENGTH
 from ..registry import on
-from .classes import overrides_method
 
 NO_DOCSTRING = re.compile("^_")
 OVERLOAD = frozenset({"overload", "typing.overload"})

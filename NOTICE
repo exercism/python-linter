@@ -20,5 +20,22 @@ Pylint is licensed under the GNU General Public License, version 2 or later:
 
 PYLINT_CONTRIBUTORS.txt is a copy of Pylint's CONTRIBUTORS.txt, which lists Pylint's authors.
 
+Parts of this project are adapted from astroid (https://github.com/pylint-dev/astroid), the library
+that Pylint uses to model Python code:
+
+- python_linter/scopes.py, bindings.py and lookup.py, which model the names each scope binds and
+  look names up the way astroid does.
+- python_linter/classes/bases.py, members.py and attributes.py, python_linter/values/calls.py and
+  python_linter/checks/variables/definitions.py, which follow astroid's rules for classes, methods
+  and builtins.
+
+Each of these files names in its header the parts of astroid it came from.
+
+astroid is licensed under the GNU Lesser General Public License, version 2.1 or later:
+
+    Licensed under the LGPL: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+    For details: https://github.com/pylint-dev/astroid/blob/main/LICENSE
+    Copyright (c) https://github.com/pylint-dev/astroid/blob/main/CONTRIBUTORS.txt
+
 This project is licensed under the GNU General Public License, version 2 or later. LICENSE holds
 the full text.

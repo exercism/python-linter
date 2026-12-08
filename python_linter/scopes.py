@@ -31,13 +31,16 @@ class Scopes:
         self._children = {}
         self._positions = None
         self._typed_queries = {}
-        self.cache = {}
         self._ifs = {}
         build_locals(self)
 
     def locals(self, scope):
         """The names bound in a scope, each with its binding nodes in astroid's order."""
         return self._locals.setdefault(scope, {})
+
+    def all_scopes(self):
+        """Each scope with its locals."""
+        return self._locals.items()
 
     def name_node(self, node):
         """The name bound by an except handler, a match pattern or a type parameter, as a Store Name."""

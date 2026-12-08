@@ -8,7 +8,7 @@ import string
 from _string import formatter_field_name_split
 
 from ..astutils import FUNCTIONS, walk_scope
-from ..local_values import resolve
+from ..names import resolve
 from ..registry import on
 
 FORMATTER = string.Formatter()

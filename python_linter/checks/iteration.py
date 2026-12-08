@@ -5,10 +5,10 @@
 """Recommendations for loops over sequences and dicts, and for str.split()."""
 import ast
 
-from ..astutils import (LOOPS, ancestors, has_dict_method, infer_kind, keyword_argument, refers_to_builtin,
-                        scope_of, source, walk_scope)
+from ..astutils import LOOPS, ancestors, rebound_in_loop, scope_of, source, subscripts_in, walk_scope
+from ..names import refers_to_builtin
 from ..registry import on
-from .index_lookups import constant_value, rebound_in_loop, subscripts_in
+from ..values.kinds import constant_value, has_dict_method, infer_kind, keyword_argument
 
 MEMBERSHIP_OPERATORS = (ast.In, ast.NotIn)
 SET_OPERATORS = (ast.BitAnd, ast.BitOr, ast.BitXor)

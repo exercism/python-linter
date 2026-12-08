@@ -1,3 +1,6 @@
+# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# See NOTICE.
+
 """Every message name and id that Pylint 4.1.5 accepts in a disable comment.
 
 bin/record-pylint-names writes this file."""

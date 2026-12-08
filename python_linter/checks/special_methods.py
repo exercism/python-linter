@@ -5,33 +5,12 @@
 import ast
 
 from ..astutils import FUNCTIONS, docstring_node, walk_scope
+from ..classes.bases import BUILTIN_CLASSES, ancestors, local_class
+from ..classes.members import method_type, owner_class
+from ..dunder_methods import SPECIAL_METHODS
+from ..names import refers_to_builtin
 from ..registry import on
-from .class_info import BUILTIN_CLASSES, ancestors, local_class
-from .class_members import method_type, owner_class
 
-# How many parameters each special method takes after `self`. None means any number.
-_PARAMETERS = {
-    None: ("__new__", "__init__", "__call__", "__init_subclass__"),
-    0: ("__del__", "__repr__", "__str__", "__bytes__", "__hash__", "__bool__", "__dir__", "__len__",
-        "__length_hint__", "__iter__", "__reversed__", "__neg__", "__pos__", "__abs__", "__invert__", "__complex__",
-        "__int__", "__float__", "__index__", "__trunc__", "__floor__", "__ceil__", "__enter__", "__aenter__",
-        "__getnewargs_ex__", "__getnewargs__", "__getstate__", "__reduce__", "__copy__", "__unicode__",
-        "__nonzero__", "__await__", "__aiter__", "__anext__", "__fspath__", "__subclasses__"),
-    1: ("__format__", "__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__", "__getattr__", "__getattribute__",
-        "__delattr__", "__delete__", "__instancecheck__", "__subclasscheck__", "__getitem__", "__missing__",
-        "__delitem__", "__contains__", "__add__", "__sub__", "__mul__", "__truediv__", "__floordiv__",
-        "__rfloordiv__", "__mod__", "__divmod__", "__lshift__", "__rshift__", "__and__", "__xor__", "__or__",
-        "__radd__", "__rsub__", "__rmul__", "__rtruediv__", "__rmod__", "__rdivmod__", "__rpow__", "__rlshift__",
-        "__rrshift__", "__rand__", "__rxor__", "__ror__", "__iadd__", "__isub__", "__imul__", "__itruediv__",
-        "__ifloordiv__", "__imod__", "__ilshift__", "__irshift__", "__iand__", "__ixor__", "__ior__", "__ipow__",
-        "__setstate__", "__reduce_ex__", "__deepcopy__", "__cmp__", "__matmul__", "__rmatmul__", "__imatmul__",
-        "__div__"),
-    2: ("__setattr__", "__get__", "__set__", "__setitem__", "__set_name__"),
-    3: ("__exit__", "__aexit__"),
-    (0, 1): ("__round__",),
-    (1, 2): ("__pow__",),
-}
-SPECIAL_METHODS = {name: count for count, names in _PARAMETERS.items() for name in names}
 NON_STR_LITERALS = (ast.List, ast.Tuple, ast.Dict, ast.Set, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp)
 
 
@@ -101,6 +80,6 @@ def _creates_non_str(name, context, module):
     if klass:
         bases = ancestors(klass, module)
         return all(isinstance(base, ast.ClassDef) or base == "builtins.object" for base in bases)
-    if klass is None and name.id in BUILTIN_CLASSES and name.id not in module.bound_names:
+    if klass is None and name.id in BUILTIN_CLASSES and refers_to_builtin(name, module):
         return not issubclass(BUILTIN_CLASSES[name.id], str)
     return False

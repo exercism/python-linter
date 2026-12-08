@@ -4,15 +4,15 @@
 """Undefined names and names used before assignment, found by consuming each scope's names in order."""
 import ast
 
-from ...astutils import FUNCTIONS
+from ...astutils import BUILTIN_NAMES, FUNCTIONS
+from ...lookup import are_exclusive, catches
 from ...scopes import MODULE_SCOPE_ATTRS, TYPE_PARAMS
 from .annotations import in_type_annotation_context
 from .closures import check_late_binding_closure
 from .consumer import is_nonlocal_name
 from .defined_before import is_default_argument, is_defined_before
 from .definitions import is_method
-from .inference import in_type_checking_block, qualified_name, safe_constant
-from .lookup import BUILTIN_NAMES, are_exclusive, catches
+from .inference import in_type_checking_block, first_qualified_name, safe_constant
 from .violation import (defined_in_function_definition, ignore_class_scope, is_ancestor_name, is_only_type_assignment,
                         is_variable_violation)
 
@@ -83,7 +83,7 @@ def check_consumer(checker, node, stmt, frame, consumer, base_scope_type):
     if use_outer_definition:
         return CONTINUE, None
     if (maybe_before_assign and not is_defined_before(scopes, node)
-            and not are_exclusive(scopes, stmt, defstmt, NAME_ERROR)):
+            and not are_exclusive(stmt, defstmt, NAME_ERROR)):
         defined_by_stmt = defstmt is stmt and type(node.ctx) is not ast.Load
         if is_recursive_klass or defined_by_stmt or annotation_return or isinstance(defstmt, ast.Delete):
             if not ignores_name_error(checker, node) and not (
@@ -217,7 +217,7 @@ def ignores_name_error(checker, node):
 
 
 def _suppresses_name_error(checker, call):
-    if not isinstance(call, ast.Call) or qualified_name(checker.scopes, call.func) != "contextlib.suppress":
+    if not isinstance(call, ast.Call) or first_qualified_name(checker.scopes, call.func) != "contextlib.suppress":
         return False
     for argument in call.args:
         elements = argument.elts if isinstance(argument, ast.Tuple) else [argument]
