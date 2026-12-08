@@ -35,6 +35,5 @@
 "u/unnecessary/unnecessary_dunder_call.py": [[129, "unused-argument", "extra"]],
 "u/unreachable.py": [[133, "unreachable", "missing"]],
 "u/unused/unused_name_from_wildcard_import.py": [[3, "unused-wildcard-import", "missing"], [4, "unused-wildcard-import", "missing"], [5, "unused-wildcard-import", "missing"]],
-"u/use/use_implicit_booleaness_not_comparison.py": [[160, "use-implicit-booleaness-not-comparison", "missing"], [162, "use-implicit-booleaness-not-comparison", "missing"], [164, "use-implicit-booleaness-not-comparison", "missing"]],
-"u/used/used_before_assignment.py": [[307, "undefined-variable", "extra"]]
+"u/use/use_implicit_booleaness_not_comparison.py": [[160, "use-implicit-booleaness-not-comparison", "missing"], [162, "use-implicit-booleaness-not-comparison", "missing"], [164, "use-implicit-booleaness-not-comparison", "missing"]]
 }

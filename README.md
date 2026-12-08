@@ -29,7 +29,7 @@ The linter does no type inference across modules, and never imports or reads ano
 
 ## Speed
 
-`bin/benchmark` times the linter per file, and `bin/benchmark --checks` shows the slowest checks. On a laptop, a file takes a median of about 2 ms on the track's example solutions and about 4 ms on real submissions, with every check running. Importing the linter takes about 30 ms, once per process.
+`bin/benchmark` times the linter per file, and `bin/benchmark --checks` shows the slowest checks. On a laptop, a file takes a median of about 1.3 ms on the track's example solutions and about 1.6 ms on the golden submissions (p95 about 5 ms), with every check running. Importing the linter takes about 30 ms, once per process.
 
 ## How it is organised
 
@@ -50,7 +50,7 @@ Much of the code is adapted from Pylint, and the scope model from astroid. Each 
 
 ## Staying in sync with Pylint
 
-`tests/pylint/` holds Pylint 4.1.5's functional test files and documentation examples. `tests/exemplars/` holds the Python track's example solutions. `tests/expected/` records what Pylint reports for every one of those files when it runs with the analyzer's config (`tests/pylintrc`).
+`tests/pylint/` holds Pylint 4.1.5's functional test files and documentation examples. `tests/exemplars/` holds the Python track's example solutions. `tests/golden/` holds about 2,400 real student submissions, up to 25 for each check, so this repo must stay private. `tests/expected/` records what Pylint reports for every one of those files when it runs with the analyzer's config (`tests/pylintrc`).
 
 - `bin/compare` shows, check by check, how many findings Pylint gives, how many we give, and how many match. `bin/compare --list` prints each difference.
 - `tests/accepted_differences/` records the known differences. `tests/test_parity.py` fails if the differences change in either direction. After checking a change with `bin/compare --list`, record it with `bin/compare --accept`.

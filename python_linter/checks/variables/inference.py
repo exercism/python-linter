@@ -33,6 +33,15 @@ NUMBERS = (int, float, bool, complex)
 COMPARE = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
            ast.Gt: operator.gt, ast.GtE: operator.ge, ast.Is: operator.is_, ast.IsNot: operator.is_not,
            ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
+# Builtin functions that astroid has no inference for, so calling one makes inference fail.
+UNINFERABLE_BUILTINS = frozenset({
+    "abs", "aiter", "all", "anext", "any", "ascii", "bin", "breakpoint", "chr", "compile", "delattr", "dir", "divmod",
+    "eval", "exec", "format", "globals", "hash", "hex", "id", "input", "iter", "locals", "max", "min", "next", "oct",
+    "open", "ord", "pow", "print", "repr", "round", "setattr", "sorted", "sum", "vars"})
+BUILTIN_CONTAINERS = frozenset({"list", "tuple", "set", "frozenset", "dict", "enumerate", "zip", "reversed", "map",
+                                "filter"})
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+LOOP_TARGETS = (ast.For, ast.AsyncFor, ast.comprehension)
 
 
 def binding_of(scopes, node):
@@ -127,6 +136,8 @@ def _operand(scopes, node, depth):
 
 def _infer_call(scopes, call, depth):
     """What a call to a function of the file returns: its return values, or None if it has no `return`."""
+    if _builtin_call_fails(scopes, call):
+        return []
     function = called_function(scopes, call)
     if function is None or isinstance(function, ast.AsyncFunctionDef):
         return [UNKNOWN]
@@ -141,8 +152,75 @@ def _infer_call(scopes, call, depth):
         return [UNKNOWN] if placeholder or isinstance(first, (ast.Pass, ast.Raise)) else [None]
     values = []
     for node in returns:
-        values.extend(infer_constants(scopes, node.value, depth + 1) if node.value is not None else [None])
+        values.extend((infer_constants(scopes, node.value, depth + 1) or [UNKNOWN]) if node.value is not None
+                      else [None])
     return values
+
+
+def _builtin_call_fails(scopes, call):
+    """True for a call to a builtin function that astroid can't infer, such as `max(x)` or `len(parameter)`."""
+    func = call.func
+    if not isinstance(func, ast.Name) or not refers_to_builtin(func, scopes.module):
+        return False
+    if func.id in UNINFERABLE_BUILTINS:
+        return True
+    return (func.id == "len" and len(call.args) == 1 and not call.keywords
+            and _plainly_uninferable(scopes, call.args[0], 0))
+
+
+def _plainly_uninferable(scopes, node, depth):
+    """True for a value that astroid can't infer, so that len() of it fails.
+
+    Such values are parameters, loop variables over them, comprehensions, and items, attributes, method results
+    and builtin calls built from them.
+    """
+    if depth > MAX_DEPTH:
+        return False
+    if isinstance(node, COMPREHENSIONS):
+        return True
+    if isinstance(node, (ast.Subscript, ast.Attribute)):
+        return _plainly_uninferable(scopes, node.value, depth + 1)
+    if isinstance(node, ast.Call):
+        return _plainly_uninferable_call(scopes, node, depth)
+    if not isinstance(node, ast.Name):
+        return False
+    _, bindings = lookup(scopes, node, node.id)
+    return bool(bindings) and all(_plainly_uninferable_binding(scopes, binding, depth) for binding in bindings)
+
+
+def _plainly_uninferable_call(scopes, call, depth):
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        return _plainly_uninferable(scopes, func.value, depth + 1)
+    if not isinstance(func, ast.Name) or not refers_to_builtin(func, scopes.module):
+        return False
+    if func.id in UNINFERABLE_BUILTINS:
+        return True
+    return (func.id in BUILTIN_CONTAINERS and bool(call.args) and not call.keywords
+            and all(_plainly_uninferable(scopes, argument, depth + 1) for argument in call.args))
+
+
+def _plainly_uninferable_binding(scopes, binding, depth):
+    if isinstance(binding, ast.arg):
+        return _is_plain_parameter(scopes, binding)
+    loop = scopes.first_ancestor(binding, LOOP_TARGETS) if isinstance(binding, ast.Name) else None
+    return (loop is not None and _in_target(binding, loop.target)
+            and _plainly_uninferable(scopes, loop.iter, depth + 1))
+
+
+def _in_target(name, target):
+    return any(node is name for node in ast.walk(target))
+
+
+def _is_plain_parameter(scopes, binding):
+    """True for a parameter that astroid can't infer: not *args, **kwargs or a method's first parameter."""
+    arguments = binding.parent
+    if binding is arguments.vararg or binding is arguments.kwarg:
+        return False
+    function = arguments.parent
+    positional = [*arguments.posonlyargs, *arguments.args]
+    in_class = isinstance(scopes.parent(function), ast.ClassDef)
+    return not (in_class and isinstance(function, FUNCTIONS) and positional and positional[0] is binding)
 
 
 def _infer_name(scopes, node, depth):
@@ -161,7 +239,7 @@ def _infer_binding(scopes, binding, depth):
         return [UNKNOWN]
     parent = scopes.parent(binding) if isinstance(binding, ast.Name) else None
     if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is not None:
-        return infer_constants(scopes, parent.value, depth + 1)
+        return infer_constants(scopes, parent.value, depth + 1) or [UNKNOWN]
     return [UNKNOWN]
 
 
@@ -174,7 +252,12 @@ def _or(*values):
 
 
 def _combine(function, *operands):
-    """Apply the function to every combination of the operands' possible values."""
+    """Apply the function to every combination of the operands' possible values.
+
+    If inference fails for any operand, it fails for the whole expression, as in astroid.
+    """
+    if not all(operands):
+        return []
     if function is None or any(not values or UNKNOWN in values for values in operands):
         return [UNKNOWN]
     if functools.reduce(operator.mul, map(len, operands)) > MAX_COMBINATIONS:

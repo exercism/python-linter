@@ -42,3 +42,27 @@ class Shop:
         for item in self.stock:  # [consider-using-dict-items]
             print(self.stock[item])
         return sorted(self.stock.keys())
+
+
+def build_counts(items):
+    """Build a dict from a list of pairs, which astroid rebuilds as a dict literal."""
+    pairs = []
+    for item in set(items):
+        pairs += [(item, items.count(item))]
+    return dict(pairs)
+
+
+def rebuilt_dicts(items, limit):
+    """Loop over dicts made by dict(), dict.fromkeys() and a function that returns one."""
+    brackets = dict([("[", "]"), ("(", ")")])
+    if "[" in brackets.keys():  # [consider-iterating-dictionary]
+        print(brackets)
+    marks = dict.fromkeys(range(2, limit), True)
+    for number in marks:  # [consider-using-dict-items]
+        print(marks[number])
+    counts = build_counts(items)
+    for item in counts:  # [consider-using-dict-items]
+        print(counts[item])
+    zipped = dict(zip(items, items))
+    for item in zipped:
+        print(zipped[item])

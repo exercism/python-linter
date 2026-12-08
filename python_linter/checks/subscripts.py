@@ -10,6 +10,8 @@ from ..classes.bases import lineage
 from ..classes.members import member_bindings
 from ..names import refers_to_builtin, resolve
 from ..registry import on
+from ..values.constraints import RULED_OUT, infer_guarded
+from ..values.inference import infer
 from ..values.instances import instance_type
 
 SEQUENCE_TYPES = frozenset({str, list, tuple, bytearray, range, bytes, memoryview})
@@ -51,6 +53,11 @@ def not_an_index(expr, module):
         return True
     if isinstance(resolve(expr, module), NOT_AN_INDEX):
         return True
+    inferred = infer_guarded(expr, module) if isinstance(expr, ast.Name) else infer(expr, module)
+    if inferred is RULED_OUT:
+        return False
+    if inferred is not None and inferred.kind == "const":
+        return not isinstance(inferred.value, int)
     kind = instance_type(expr, module)
     if isinstance(kind, ast.ClassDef):
         return member_bindings(kind, "__index__", module) == []
@@ -68,6 +75,8 @@ def subscriptable(expr, node, module):
         return class_subscriptable(value, node, module)
     if isinstance(value, COMPREHENSIONS_SUBSCRIPTABLE_BY_ASTROID):
         return True
+    if isinstance(expr, ast.Attribute) and is_builtin_method(expr, module):
+        return False
     kind = instance_type(expr, module)
     if isinstance(kind, type):
         return hasattr(kind, "__getitem__")
@@ -76,6 +85,15 @@ def subscriptable(expr, node, module):
             return True
         return member_bindings(kind, "__getitem__", module) != []
     return True
+
+
+def is_builtin_method(attribute, module):
+    """True for a method looked up on a value of a builtin type, such as `items.append`."""
+    kind = instance_type(attribute.value, module)
+    if not isinstance(kind, type):
+        return False
+    member = getattr(kind, attribute.attr, None)
+    return callable(member) and not isinstance(member, type)
 
 
 def builtin_subscriptable(value):

@@ -288,9 +288,10 @@ def _infer_conditional(node, module, depth, context):
 
 def _infer_subscript(node, module, depth, context):
     container = infer(node.value, module, depth, context)
-    known, index = const_value(node.slice, module, context)
-    if not container or not known:
+    index = infer(node.slice, module, depth, context)
+    if not container or not index or index.kind != "const":
         return None
+    index = index.value
     if container.kind == "const" and isinstance(container.value, (str, bytes)):
         return apply_safely(operator.getitem, container.value, index)
     if container.kind in ("list", "tuple") and isinstance(container.value, (ast.List, ast.Tuple)):

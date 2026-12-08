@@ -8,8 +8,10 @@ import ast
 from ..astutils import source
 from ..classes.bases import class_named
 from ..classes.members import find_method
-from ..names import refers_to_builtin
+from ..names import name_values, refers_to_builtin
 from ..registry import on
+from ..values.containers import first_value
+from ..values.inference import const_value
 from ..values.kinds import first_kind, infer_kind
 
 TEST_PARENTS = (ast.If, ast.While, ast.IfExp, ast.Assert)
@@ -42,6 +44,9 @@ def len_as_condition(node, module):
         yield "use-implicit-booleaness-not-len", node, None
         return
     kind = first_kind(argument, module)
+    if kind is None and isinstance(argument, ast.Name):
+        first = first_value(argument, module)
+        kind = infer_kind(first, module) if first is not None else None
     if isinstance(kind, ast.ClassDef):
         if is_sequence_class(kind, module):
             yield "use-implicit-booleaness-not-len", node, None
@@ -83,9 +88,17 @@ def comparison_with_empty_literal(node, module):
         return
     target, literal = (left, right) if right_is_empty else (right, left)
     kind = infer_kind(target, module)
-    if kind is None or not is_collection_or_without_bool(kind, module):
+    if kind is None or not is_collection_or_without_bool(kind, module) or has_unknown_slice(target, module):
         return
     yield "use-implicit-booleaness-not-comparison", node, message_arguments(node, literal, target)
+
+
+def has_unknown_slice(name, module):
+    """True if the name is assigned a slice with a bound that astroid can't infer, which leaves its value unknown."""
+    values = name_values(name, module) if isinstance(name, ast.Name) else None
+    return any(isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice) and any(
+        bound is not None and const_value(bound, module)[0] is False
+        for bound in (value.slice.lower, value.slice.upper, value.slice.step)) for value in values or ())
 
 
 def is_empty_literal(node):

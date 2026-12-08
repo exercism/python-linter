@@ -47,3 +47,23 @@ def count_words(text, *ab):
 
 if __name__ == "__main__":
     answer = count_words("one two")
+
+
+def double(layers):
+    """Pylint can't infer a call that passes a parameter on to another function."""
+    return layers * 2
+
+
+def total_time(layers, minutes):
+    """Pylint infers this call's own arguments, but not the call to double inside it."""
+    return double(layers) + minutes
+
+
+def fixed_time(minutes):
+    """Pylint infers a call with constant arguments inside a call."""
+    return double(3) + minutes
+
+
+doubled = double(3)  # [invalid-name]
+elapsedTime = total_time(3, 10)
+fixedTime = fixed_time(10)  # [invalid-name]

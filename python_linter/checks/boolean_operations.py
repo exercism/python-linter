@@ -7,6 +7,7 @@ import operator
 
 from ..astutils import source
 from ..registry import on
+from ..values.inference import COMPARE
 
 EQUALITY_FOR = {ast.Or: ast.Eq, ast.And: ast.NotEq}
 TEST_PARENTS = (ast.While, ast.If, ast.IfExp, ast.Assert)
@@ -120,6 +121,8 @@ def literal_value(node):
         if UNKNOWN in (left, right) or isinstance(left, list) or isinstance(right, list):
             return UNKNOWN
         return apply(BINARY_OPERATORS[type(node.op)], left, right)
+    if isinstance(node, ast.Compare):
+        return compared_value(node)
     if isinstance(node, ast.BoolOp):
         values = [literal_value(value) for value in node.values]
         if UNKNOWN in values:
@@ -131,6 +134,21 @@ def literal_value(node):
             result = value
         return result
     return UNKNOWN
+
+
+def compared_value(node):
+    """Astroid evaluates a comparison of constants, except with `is` and `is not`."""
+    operands = [literal_value(operand) for operand in (node.left, *node.comparators)]
+    if UNKNOWN in operands or any(isinstance(operand, list) for operand in operands) or any(
+            type(test) not in COMPARE for test in node.ops):
+        return UNKNOWN
+    result = True
+    for test, left, right in zip(node.ops, operands, operands[1:]):
+        found = apply(COMPARE[type(test)], left, right)
+        if found is UNKNOWN:
+            return UNKNOWN
+        result = result and found
+    return result
 
 
 def apply(function, *operands):

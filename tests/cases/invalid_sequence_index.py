@@ -45,3 +45,29 @@ def generate():
 def last():
     """Subscript a generator and a set."""
     return generate()[0], {1, 2}[0]  # [unsubscriptable-object, unsubscriptable-object]
+
+
+def collect(names):
+    """Subscript a list's method in place of calling it."""
+    found = []
+    for name in names:
+        found.append[name]  # [unsubscriptable-object]
+    return found.count, "abc".upper
+
+
+def winner_of(card, penalties):
+    """Index with a name that is None on every path that reaches it, or that a guard keeps from being None."""
+    decks = [[], []]
+    holder = None
+    turn = 0
+    if card in penalties:
+        holder = turn
+    else:
+        winner = holder
+        decks[winner].append(card)  # [invalid-sequence-index]
+    loser = None
+    if loser is not None:
+        decks[loser].append(card)
+    paid = None
+    assert paid is not None
+    return decks[paid]

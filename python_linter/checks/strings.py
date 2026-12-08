@@ -10,6 +10,7 @@ from ..astutils import docstring_node
 from ..config import CHECK_QUOTE_CONSISTENCY, CHECK_STR_CONCAT_OVER_LINE_JUMPS
 from ..names import is_builtin_call, resolve
 from ..registry import on
+from ..values.kinds import infer_kind
 
 
 ESCAPE_CHARACTERS = "abfnrtvx\n\r\t\\'\"01234567"
@@ -206,7 +207,8 @@ def string_type(node, module):
     value = constant_value(node, module)
     if isinstance(value, (str, bytes)):
         return type(value).__name__
-    return None
+    kind = infer_kind(node, module)
+    return kind if kind in ("str", "bytes") else None
 
 
 def constant_value(node, module):

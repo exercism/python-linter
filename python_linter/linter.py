@@ -2,6 +2,8 @@
 # See NOTICE.
 
 """Run every check over one file."""
+import warnings
+
 from .finding import Finding
 from .messages import MESSAGES
 from .module import Module
@@ -15,6 +17,13 @@ def lint(source, filename="solution.py", strict=False):
 
     A check that raises an exception is skipped. With strict=True the exception is raised.
     """
+    # Parsing a student's code can warn about it, for example about an invalid escape in a string.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _lint(source, filename, strict)
+
+
+def _lint(source, filename, strict):
     try:
         module = Module(source.removeprefix("\ufeff"), filename)
     except (SyntaxError, ValueError, RecursionError) as error:

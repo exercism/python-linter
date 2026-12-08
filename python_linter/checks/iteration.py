@@ -5,13 +5,16 @@
 """Recommendations for loops over sequences and dicts, and for str.split()."""
 import ast
 
-from ..astutils import LOOPS, ancestors, rebound_in_loop, scope_of, source, subscripts_in, walk_scope
-from ..names import refers_to_builtin
+from ..astutils import FUNCTIONS, LOOPS, ancestors, rebound_in_loop, scope_of, source, subscripts_in, walk_scope
+from ..names import name_values, refers_to_builtin, resolve
 from ..registry import on
+from ..values.containers import rebuilt_dict
+from ..values.inference import infer
 from ..values.kinds import constant_value, has_dict_method, infer_kind, keyword_argument
 
 MEMBERSHIP_OPERATORS = (ast.In, ast.NotIn)
 SET_OPERATORS = (ast.BitAnd, ast.BitOr, ast.BitXor)
+MAX_DEPTH = 8
 
 
 @on(ast.For)
@@ -56,7 +59,7 @@ def consider_iterating_dictionary(node, module):
     if isinstance(parent, ast.BinOp) and isinstance(parent.op, SET_OPERATORS):
         return
     if (isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)) or in_membership_container(node)) and (
-            infer_kind(node.func.value, module) == "dict"):
+            infers_as_dict(node.func.value, module)):
         yield "consider-iterating-dictionary", node, None
 
 
@@ -112,17 +115,45 @@ def iterating_dictionary_name(node, module):
         if not has_dict_method(iterable.func.value, "keys", module):
             return None
         return source(iterable).rpartition(".keys")[0]
-    if isinstance(iterable, (ast.Name, ast.Attribute)) and infer_kind(iterable, module) == "dict":
+    if isinstance(iterable, (ast.Name, ast.Attribute)) and infers_as_dict(iterable, module):
         return source(iterable)
     return None
+
+
+def infers_as_dict(node, module, depth=0):
+    """True if astroid infers a dict literal for the node, counting the dict() calls that its brain rebuilds."""
+    if infer_kind(node, module) == "dict" or rebuilt_dict(node, module):
+        return True
+    if depth > MAX_DEPTH:
+        return False
+    if isinstance(node, ast.Name):
+        values = name_values(node, module)
+    elif isinstance(node, ast.Call):
+        values = returned_values(resolve(node.func, module))
+    else:
+        return False
+    return bool(values) and all(isinstance(value, ast.expr) and infers_as_dict(value, module, depth + 1)
+                                for value in values)
+
+
+def returned_values(function):
+    """The values a plain function from the file returns, or None."""
+    if not isinstance(function, FUNCTIONS) or function.decorator_list or isinstance(function.parent, ast.ClassDef):
+        return None
+    values = []
+    for node in walk_scope(function):
+        if isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await)):
+            return None
+        if isinstance(node, ast.Return):
+            values.append(node.value)
+    return values
 
 
 @on(ast.Call)
 def use_maxsplit_arg(node, module):
     """Reports `text.split(sep)[0]` and `text.split(sep)[-1]`, which only need one split."""
     func = node.func
-    if not (isinstance(func, ast.Attribute) and func.attr in ("split", "rsplit")
-            and infer_kind(func.value, module) in ("str", "bytes")):
+    if not (isinstance(func, ast.Attribute) and func.attr in ("split", "rsplit") and is_text(func.value, module)):
         return
     separator = node.args[0] if node.args else keyword_argument(node, "sep", module)
     if separator is None or len(node.args) > 1 or keyword_argument(node, "maxsplit", module) is not None:
@@ -137,6 +168,13 @@ def use_maxsplit_arg(node, module):
         method = "rsplit" if index == -1 else "split"
         replacement = f"{source(func.value)}.{method}({source(separator)}, maxsplit=1)[{index}]"
         yield "use-maxsplit-arg", node, (replacement,)
+
+
+def is_text(node, module):
+    if infer_kind(node, module) in ("str", "bytes"):
+        return True
+    inferred = infer(node, module)
+    return inferred is not None and inferred.kind == "const" and isinstance(inferred.value, (str, bytes))
 
 
 def assigned_in_enclosing_loop(name, call):

@@ -34,6 +34,9 @@ class Checker:
         self.to_consume = []
         self.findings = []
         self.postponed = "annotations" in self.scopes.future_imports
+        # The linter doesn't read other modules, so any name could come from a wildcard import.
+        self.has_wildcard_import = any(alias.name == "*" for statement in module.of_type(ast.ImportFrom)
+                                       for alias in statement.names)
         self.reported_type_checking_scopes = {}
         self.type_annotation_names = set()
         if "type:" in module.source:

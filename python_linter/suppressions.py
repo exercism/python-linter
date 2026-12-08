@@ -10,10 +10,17 @@ from .messages import MESSAGES
 from .pylint_names import NAMES, OLD_NAMES
 
 
-PRAGMA = re.compile(r"#.*?\bpylint:\s*([^#\n]*)")
-ACTION = re.compile(r"\b(disable-next|disable-msg|disable|enable-msg|enable)\s*=\s*([\w\-]+(?:\s*,\s*[\w\-]+)*)")
+PRAGMA = re.compile(r"""
+    (?:^\s*\#.*|\s*|\s*\#.*(?=\#.*?\bpylint:))
+    (\#.*?\bpylint:\s*([^;#\n]+))
+    [;#]{0,1}
+""", re.VERBOSE)
+ATOMIC_KEYWORDS = frozenset({"disable-all", "skip-file"})
+MESSAGE_KEYWORDS = frozenset({"disable-next", "disable-msg", "enable-msg", "disable", "enable"})
+PRAGMA_TOKEN = re.compile(
+    r"(?P<KEYWORD>\b(%s)\b)|(?P<MESSAGE_STRING>[0-9A-Za-z\-\_]{2,})|(?P<ASSIGN>=)|(?P<MESSAGE_NUMBER>[CREIWF]{1}\d*)"
+    % "|".join(sorted(ATOMIC_KEYWORDS | MESSAGE_KEYWORDS, key=len, reverse=True)))
 MESSAGE_ID = re.compile(r"[a-zA-Z]\d{4}")
-SKIP_FILE = re.compile(r"\bskip-file\b|\bdisable-all\b")
 CATEGORIES = frozenset("IRCWEF")
 BLOCK_FIELDS = ("body", "orelse", "finalbody")
 END_OF_FILE = 10**9
@@ -46,13 +53,13 @@ class Suppressions:
             match = PRAGMA.search(token.string)
             if not match:
                 continue
-            line, text = token.start[0], match.group(1)
-            if SKIP_FILE.search(text):
-                self.skip_file = True
-                return
-            for action, value in ACTION.findall(text):
+            line = token.start[0]
+            for action, names in pragmas(match.group(2)):
+                if action in ATOMIC_KEYWORDS:
+                    self.skip_file = True
+                    return
                 action = action.removesuffix("-msg")
-                names = [normalised(name) for name in value.split(",")]
+                names = [normalised(name) for name in names]
                 if action == "disable" and "all" in names:
                     self.skip_file = True
                     return
@@ -72,6 +79,33 @@ class Suppressions:
             return
         names = frozenset({name, *OLD_NAMES.get(name, ())})
         self._ranges.append((*lines, names, action == "enable"))
+
+
+def pragmas(text):
+    """Each action in a pragma's text, with the names it lists, as Pylint's parse_pragma reads them.
+
+    Pylint skips any text that isn't a keyword, a name or `=`, so the words of a reason after the names count as
+    names. If the text breaks Pylint's grammar, Pylint drops the action it was reading and the rest of the text.
+    """
+    action, names, needs_assign = None, [], False
+    for match in PRAGMA_TOKEN.finditer(text):
+        kind, value = match.lastgroup, match.group()
+        if kind == "ASSIGN":
+            if not needs_assign:
+                return
+            needs_assign = False
+        elif needs_assign:
+            return
+        elif kind == "KEYWORD":
+            if action:
+                if not names and action in MESSAGE_KEYWORDS:
+                    return
+                yield action, names
+            action, names, needs_assign = value, [], value in MESSAGE_KEYWORDS
+        else:
+            names.append(value)
+    if action and (names or action in ATOMIC_KEYWORDS):
+        yield action, names
 
 
 def normalised(name):

@@ -36,11 +36,16 @@ def same_name(first, second):
 
 
 def is_dict(node, module):
-    """True for a dictionary display, or a name that every binding in its scope gives a dictionary display."""
+    """True for a dictionary display, or a name that every binding in its scope gives a dictionary."""
     if isinstance(node, ast.Dict):
         return True
     found = scope_bindings(node.id, node, module) if isinstance(node, ast.Name) else None
-    return bool(found) and all(
-        isinstance(binding, ast.Name) and isinstance(binding.parent, ast.Assign)
-        and isinstance(binding.parent.value, ast.Dict) and binding in binding.parent.targets
-        for binding in found)
+    return bool(found) and all(gives_dict(binding) for binding in found)
+
+
+def gives_dict(binding):
+    """True for `name = {...}`, and for `**kwargs`, which astroid takes as a dictionary."""
+    if isinstance(binding, ast.arg):
+        return binding is binding.parent.kwarg
+    return (isinstance(binding, ast.Name) and isinstance(binding.parent, ast.Assign)
+            and isinstance(binding.parent.value, ast.Dict) and binding in binding.parent.targets)

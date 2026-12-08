@@ -40,7 +40,8 @@ def check_name(checker, node, stmt):
     if not (node.id in MODULE_SCOPE_ATTRS or node.id in PYLINT_BUILTINS or (
             node.id == "__class__" and any(isinstance(a, FUNCTIONS) and is_method(scopes, a)
                                            for a in scopes.ancestors(node)))) and not ignores_name_error(checker, node):
-        checker.add("undefined-variable", node, node.id)
+        if not checker.has_wildcard_import:
+            checker.add("undefined-variable", node, node.id)
 
 
 def should_node_be_skipped(checker, node, consumer, is_start_index):

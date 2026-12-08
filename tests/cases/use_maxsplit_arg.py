@@ -30,3 +30,9 @@ def moving_index():
     for _ in range(3):
         print(LINE.split(",")[position])
         position += 1
+
+
+def header_width():
+    """Split a string taken from a list literal."""
+    table = ["Team | MP"]
+    return len(table[0].split("|")[0])  # [use-maxsplit-arg]

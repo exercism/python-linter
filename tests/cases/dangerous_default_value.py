@@ -28,3 +28,22 @@ def named(items=EMPTY, *, extra=[]):  # [dangerous-default-value, dangerous-defa
 def safe(items=None, names=NAMES, frozen=frozenset(), squares=[n * n for n in range(3)]):
     """Immutable values and comprehensions are allowed."""
     return items, names, frozen, squares
+
+
+def recite():
+    """A default reads the enclosing scope, even when the parameter has the same name."""
+    nouns = ["house", "malt"]
+
+    def verse(number, nouns=nouns):  # [dangerous-default-value]
+        return nouns[number]
+    return verse(0)
+
+
+class Garden:
+    """A default can read a name from the class body."""
+
+    students = ["Alice", "Bob"]
+
+    def __init__(self, diagram, names=students):  # [dangerous-default-value]
+        self.diagram = diagram
+        self.names = names

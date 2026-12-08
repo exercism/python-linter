@@ -46,3 +46,24 @@ class Shelf:
 def shelves():
     """A class with __bool__ is left alone."""
     return Shelf() == []
+
+
+def sound(number, divisors):
+    """Test the length of a string built up with +=."""
+    result = ""
+    for divisor in divisors:
+        if number % divisor == 0:
+            result += str(divisor)
+    return result if len(result) else str(number)  # [use-implicit-booleaness-not-len]
+
+
+def balanced(text):
+    """Compare with [] a list that astroid can't infer after two slices of itself."""
+    stack = []
+    for char in text:
+        stack.append(char)
+        if char == ")":
+            stack = stack[:len(stack) - 1]
+        if char == "]":
+            stack = stack[:len(stack) - 1]
+    return stack == []

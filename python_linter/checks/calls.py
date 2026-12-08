@@ -10,6 +10,7 @@ from ..classes.members import ACCESSOR_DECORATORS, PROPERTY_DECORATORS, class_bi
 from ..config import KNOWN_SIDE_EFFECTS_ONLY_FUNCTIONS
 from ..names import is_builtin_call, refers_to_builtin, resolve
 from ..registry import on
+from ..values.inference import infer
 from ..values.instances import LITERAL_TYPES, class_of, instance_owner, instance_type, result_type
 
 IMPLICIT_CLASSMETHODS = frozenset({"__new__", "__init_subclass__", "__class_getitem__"})
@@ -44,7 +45,7 @@ def call_arguments(node, module):
         return
     called, implicit, callable_name = target
     names = [arg.arg for arg in all_arguments(called)]
-    site = call_site(node)
+    site = call_site(node, module)
     if len(names) != len(set(names)) or site is None:
         return
     positional, keywords = site
@@ -224,16 +225,17 @@ def only_method(members):
     return function if isinstance(function, FUNCTIONS) else None
 
 
-def call_site(node):
+def call_site(node, module):
     """The positional argument nodes and the keyword names and values, or None if an unpacking is unknown."""
     positional = []
     for arg in node.args:
         if not isinstance(arg, ast.Starred):
             positional.append(arg)
-        elif isinstance(arg.value, (ast.List, ast.Tuple)):
-            positional.extend(arg.value.elts)
-        else:
+            continue
+        elements = starred_elements(arg.value, module)
+        if elements is None:
             return None
+        positional.extend(elements)
     keywords = {}
     for keyword in node.keywords:
         if keyword.arg is not None:
@@ -246,6 +248,18 @@ def call_site(node):
                 return None
             keywords[key.value] = value
     return positional, keywords
+
+
+def starred_elements(value, module):
+    """The elements of a list or tuple literal that `*value` unpacks, as astroid infers it, or None.
+
+    Pylint doesn't count on the empty tuple that astroid gives a `*args` parameter, which has no parent.
+    """
+    inferred = infer(value, module)
+    literal = inferred.value if inferred is not None else None
+    if isinstance(literal, (ast.List, ast.Tuple)) and getattr(literal, "parent", None) is not None:
+        return literal.elts
+    return None
 
 
 def arguments_out_of_order(called, parameters, positional, keywords):

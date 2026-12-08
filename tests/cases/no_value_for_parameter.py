@@ -52,3 +52,15 @@ def run(width, height, sizes, options):
     Robot("r2", 1, 2, 3)  # [too-many-function-args]
     isinstance(width)  # [no-value-for-parameter]
     return area(height=height, width=width)
+
+
+def solve(left, operation, right):
+    """Apply an operation."""
+    return operation(left, right)
+
+
+def unpack(*args):
+    """Unpack a list literal into a call, and pass on *args."""
+    stack = []
+    solve(*args)
+    return solve(*stack)  # [no-value-for-parameter, no-value-for-parameter, no-value-for-parameter]

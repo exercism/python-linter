@@ -6,9 +6,8 @@ import ast
 
 from ..astutils import FUNCTIONS, enclosing
 from ..classes.inferred import inferred_ancestors
-from ..names import name_values
 from ..registry import on
-from ..values.inference import infer
+from ..values.node_types import node_type
 
 REVERSED = {ast.Lt: ">=", ast.LtE: ">", ast.Eq: "!=", ast.In: "not in", ast.Is: "is not",
             ast.GtE: "<", ast.Gt: "<=", ast.NotEq: "==", ast.NotIn: "in", ast.IsNot: "is"}
@@ -38,13 +37,9 @@ def is_in_ne_method(node):
 
 
 def has_ordered_type(node, module):
-    """True if the node has one known value that isn't None and isn't a set, as Pylint's node_type requires."""
-    if isinstance(node, ast.Name):
-        values = name_values(node, module)
-        if values is None or len(values) != 1:
-            return False
-    inferred = infer(node, module)
-    if inferred is None or inferred.kind == "set" or (inferred.kind == "const" and inferred.value is None):
+    """True if the node has one known value that isn't a set, as Pylint's node_type requires."""
+    inferred = node_type(node, module)
+    if inferred is None or inferred.kind == "set":
         return False
     if inferred.kind != "instance":
         return True

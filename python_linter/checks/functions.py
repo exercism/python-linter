@@ -5,7 +5,7 @@
 import ast
 
 from ..astutils import FUNCTIONS, all_arguments, frame_of, scope_of
-from ..names import assigned_value, local_bindings, qualified_name, refers_to_builtin, single_binding
+from ..names import assigned_value, local_bindings, qualified_name, reaching_bindings, refers_to_builtin, single_binding
 from ..registry import on
 
 MUTABLE_LITERALS = {ast.List: "builtins.list", ast.Dict: "builtins.dict", ast.Set: "builtins.set"}
@@ -91,7 +91,8 @@ def _mutable_default(default, function, module):
         found = _mutable_class(default.func, function, module)
         return f"{found[0]}()" if found else None
     if isinstance(default, ast.Name):
-        value = assigned_value(single_binding(default.id, function, module))
+        bindings = reaching_bindings(default, module)
+        value = assigned_value(bindings[0]) if len(bindings) == 1 else None
         if type(value) in MUTABLE_LITERALS:
             return f"{default.id} ({MUTABLE_LITERALS[type(value)]})"
         if isinstance(value, ast.Call):

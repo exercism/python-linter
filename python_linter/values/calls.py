@@ -43,7 +43,8 @@ def infer_call(node, module, depth, context):
 def _infer_function_result(function, call, module, depth, context, bound_receiver=False):
     """What a call to a function defined in the file returns, with its parameters bound to the call's arguments.
 
-    A recursive call is left uninferred, so that inference stays fast.
+    A recursive call is left uninferred, so that inference stays fast. Astroid infers the call's arguments with
+    only this call's parameters bound, so the parameters of any outer call are unknown inside it.
     """
     if isinstance(function, ast.AsyncFunctionDef) or function.decorator_list or id(function) in (context or {}):
         return None
@@ -55,7 +56,7 @@ def _infer_function_result(function, call, module, depth, context, bound_receive
     arguments = _bind_arguments(function, call, bound_receiver)
     if arguments is None:
         return None
-    inner = {**(context or {}), id(function): arguments}
+    inner = {**dict.fromkeys(context or {}, {}), id(function): arguments}
     return inference.same_type([inference.infer(value, module, depth, inner) if value is not None
                              else inference.Inferred("const", None) for value in returns])
 

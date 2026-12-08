@@ -5,7 +5,6 @@
 import ast
 import io
 import tokenize
-import warnings
 from collections import defaultdict
 from functools import cached_property
 from pathlib import Path
@@ -19,9 +18,7 @@ class Module:
         self.source = source
         self.filename = filename
         self.name = Path(filename).stem
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            self.tree = ast.parse(source, filename)
+        self.tree = ast.parse(source, filename)
         self.nodes = self._index()
         self.cache = {}
 
