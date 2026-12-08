@@ -9,7 +9,7 @@ It uses only the standard library, and parses each file once with `ast`.
 ## Installing
 
 ```
-pip install exercism-python-linter
+pip install exercism-linter
 ```
 
 It needs Python 3.11 or newer. The import package is `python_linter`.

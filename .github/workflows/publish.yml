@@ -2,7 +2,7 @@ name: Publish to PyPI
 
 # Publishes the linter to PyPI when a version tag is pushed.
 # PyPI accepts the publish through trusted publishing, so the repo needs no API token.
-# The exercism-python-linter project on pypi.org needs a trusted publisher that names
+# The exercism-linter project on pypi.org needs a trusted publisher that names
 # this repo (exercism/python-linter), the workflow filename (publish.yml)
 # and the GitHub environment (pypi).
 
