@@ -4,7 +4,8 @@
 Usage: bin/record-pylint <folder> <output.json>
 
 Pylint runs once per file with tests/pylintrc, which is how the Python analyzer
-runs it. The output maps each file's path to a sorted list of [line, symbol].
+runs it. The output maps each file's path to a sorted list of [line, symbol, column, end line, end column].
+An end line or end column of 0 means Pylint gave none.
 """
 import json
 import subprocess
@@ -21,9 +22,13 @@ def findings(path):
     command = [PYLINT, f"--rcfile={PYLINTRC}", "--jobs=1", "--score=n", "--output-format=json", path]
     try:
         output = subprocess.run(command, capture_output=True, timeout=120).stdout
-        return sorted([item["line"], item["symbol"]] for item in json.loads(output or b"[]"))
+        return sorted(position(item) for item in json.loads(output or b"[]"))
     except (subprocess.TimeoutExpired, json.JSONDecodeError):
-        return [[0, "pylint-failed"]]
+        return [[0, "pylint-failed", 0, 0, 0]]
+
+
+def position(item):
+    return [item["line"], item["symbol"], item["column"], item["endLine"] or 0, item["endColumn"] or 0]
 
 
 def main(folder, output):

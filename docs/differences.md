@@ -41,6 +41,10 @@ The linter misses these (the counts are from Pylint's functional tests and examp
 
 The linter reports these and Pylint doesn't: 5 unused-argument, 1 no-self-use and 5 disallowed-name or invalid-name findings, most of them on methods that override a standard library method (one is in the `paasio` exemplar), and 1 undefined-variable on a name that astroid's dataclass support defines.
 
+## Columns and end positions
+
+Every finding that the linter and Pylint both give has the same column, end line and end column, except one: `invalid_name_enum.py` line 39 in Pylint's tests, a field of a class that is both a dataclass and an enum, where astroid's rebuilt node has no end.
+
 ## Disable comments
 
 The linter follows Pylint's rules for where a `# pylint: disable=...` comment applies (`tests/cases/disable_comments.py` shows them). It accepts message symbols, ids, old names, categories (`C`, `R`, `W`, `E`) and the old `disable-msg` spelling, and reports unknown-option-value for anything else. As in Pylint, words written after the names count as names: `# pylint: disable=invalid-name short loop variable` gets an unknown-option-value for each of the three words.

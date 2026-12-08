@@ -11,6 +11,7 @@
 "g/generic_alias/generic_alias_typing.py": [[63, "unsubscriptable-object", "missing"], [64, "unsubscriptable-object", "missing"], [133, "unsubscriptable-object", "missing"], [134, "unsubscriptable-object", "missing"]],
 "i/import_itself.py": [[3, "import-self", "missing"]],
 "i/invalid/invalid_name.py": [[43, "invalid-name", "extra"]],
+"i/invalid/invalid_name/invalid_name_enum.py": [[39, "invalid-name", "position"]],
 "k/kwargs_unpacking_no_false_positive.py": [[51, "no-value-for-parameter", "missing"], [64, "no-value-for-parameter", "missing"], [78, "no-value-for-parameter", "missing"], [95, "no-value-for-parameter", "missing"], [114, "no-value-for-parameter", "missing"]],
 "m/method_hidden.py": [[105, "disallowed-name", "extra"]],
 "m/method_hidden_inferred_property.py": [[48, "method-hidden", "missing"]],

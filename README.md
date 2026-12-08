@@ -15,7 +15,7 @@ for finding in lint(source, "two_fer.py"):
     print(finding.line, finding.column, finding.id, finding.symbol, finding.message)
 ```
 
-`lint` returns a sorted list of `Finding(line, column, id, symbol, message)`. If the file doesn't parse, it returns one `syntax-error` finding. If a check raises an exception, `lint` skips that check. Pass `strict=True` to raise the exception.
+`lint` returns a sorted list of `Finding(line, column, id, symbol, message, end_line, end_column)`. The line, column, end line and end column are the ones Pylint reports. `end_line` and `end_column` are `None` for a finding about a whole line or file. If the file doesn't parse, it returns one `syntax-error` finding. If a check raises an exception, `lint` skips that check. Pass `strict=True` to raise the exception.
 
 `bin/lint <file> ...` prints the findings for files.
 
@@ -52,7 +52,7 @@ Much of the code is adapted from Pylint, and the scope model from astroid. Each 
 
 `tests/pylint/` holds Pylint 4.1.5's functional test files and documentation examples. `tests/exemplars/` holds the Python track's example solutions. `tests/golden/` holds about 2,400 real student submissions, up to 25 for each check, so this repo must stay private. `tests/expected/` records what Pylint reports for every one of those files when it runs with the analyzer's config (`tests/pylintrc`).
 
-- `bin/compare` shows, check by check, how many findings Pylint gives, how many we give, and how many match. `bin/compare --list` prints each difference.
+- `bin/compare` shows, check by check, how many findings Pylint gives, how many we give, how many match on line and symbol, and how many of those differ in column or end position ("moved"). `bin/compare --list` prints each difference.
 - `tests/accepted_differences/` records the known differences. `tests/test_parity.py` fails if the differences change in either direction. After checking a change with `bin/compare --list`, record it with `bin/compare --accept`.
 - `tests/cases/` holds our own small case files. A line that should get a finding ends with `# [symbol]`. `bin/check-cases` checks the markers against the real Pylint, and `tests/test_cases.py` checks them against this linter.
 

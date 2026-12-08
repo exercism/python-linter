@@ -6,6 +6,7 @@ Usage: bin/compare [corpus ...] [--symbol SYMBOL] [--list] [--accept]
 
 A corpus is functional, messages, exemplars or golden. With none named, all four are compared.
 --list prints each difference as path:line. "missing" means Pylint reports it and we don't.
+"moved" counts findings that both report on the same line, at different columns or with a different end.
 --accept records the current differences in tests/accepted_differences/.
 """
 import argparse
@@ -15,6 +16,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests import parity  # noqa: E402
+
+
+def row(name, counts):
+    pylint, ours, both, same_position = counts
+    return f"{name:42} {pylint:6} {ours:6} {both:6} {pylint - both:7} {ours - both:6} {both - same_position:6}"
 
 
 def main():
@@ -38,14 +44,14 @@ def main():
         if options.accept:
             parity.save_accepted(name, found)
         print(f"== {name}: {len(results)} files")
-        print(f"{'check':42} {'pylint':>6} {'ours':>6} {'both':>6} {'missing':>7} {'extra':>6}")
-        total = [0, 0, 0]
-        for symbol, (pylint, ours, both) in sorted(parity.totals(results).items()):
+        print(f"{'check':42} {'pylint':>6} {'ours':>6} {'both':>6} {'missing':>7} {'extra':>6} {'moved':>6}")
+        total = [0, 0, 0, 0]
+        for symbol, counts in sorted(parity.totals(results).items()):
             if options.symbol and symbol not in options.symbol:
                 continue
-            total = [total[0] + pylint, total[1] + ours, total[2] + both]
-            print(f"{symbol:42} {pylint:6} {ours:6} {both:6} {pylint - both:7} {ours - both:6}")
-        print(f"{'total':42} {total[0]:6} {total[1]:6} {total[2]:6} {total[0] - total[2]:7} {total[1] - total[2]:6}")
+            total = [have + count for have, count in zip(total, counts)]
+            print(row(symbol, counts))
+        print(row("total", total))
         if options.list:
             for path, rows in sorted(found.items()):
                 for line, symbol, kind in rows:

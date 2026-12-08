@@ -9,7 +9,7 @@ Each cell gives the number of findings from Pylint 4.1.5 with the analyzer's con
 
 "In production" is the number of submissions that got the finding in the month before the linter was written.
 
-125 of the 151 checks give exactly Pylint's findings on all four sets. `differences.md` explains the rest.
+125 of the 151 checks give exactly Pylint's findings on all four sets. The counts compare line and symbol. Of the findings that match, all but one also have Pylint's column, end line and end column. `differences.md` explains the rest.
 
 | Check | Id | In production | Examples | Exemplars | Golden | Functional |
 |---|---|---|---|---|---|---|
